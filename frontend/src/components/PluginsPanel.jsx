@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, CheckCircle2, ExternalLink, Globe, Moon, Puzzle, RefreshCw, ShieldAlert, TriangleAlert } from 'lucide-react'
+import { ArrowRight, Ban, CheckCircle2, ExternalLink, Globe, Moon, Puzzle, RefreshCw, ShieldAlert, TriangleAlert } from 'lucide-react'
 import { api } from '../api.js'
 import { useNode } from '../node.jsx'
 import { Badge, Btn, CopyBtn, Empty, Loading, Switch, useUi } from './ui.jsx'
@@ -55,6 +55,36 @@ export function JobWatch({ projectId, job, onDone }) {
     </div>)
 }
 
+// État d'une étape du guide sur ce nœud : done | todo | blocked | optional | info.
+export function stepStatus(x, p, st) {
+  const cs = p.companionState
+  const anyGlobal = p.middlewares.some((m) => m.global)
+  switch (x.id) {
+    case 'version': return p.tooOld ? 'blocked' : st.traefik.version ? 'done' : 'todo'
+    case 'install': return p.tooOld ? 'blocked' : p.declared && !p.outdated ? 'done' : 'todo'
+    case 'companion': return cs?.running ? 'done' : x.needAccessLog && !st.accessLog ? 'blocked' : 'todo'
+    case 'middleware': return p.loaded === 'error' ? 'blocked' : p.middlewares.length ? 'done' : 'todo'
+    case 'global': return anyGlobal ? 'done' : 'todo'
+    case 'where': return anyGlobal ? 'done' : 'info'
+    case 'sites': return 'info'
+    case 'bans': return st.crowdsec?.bans ? 'done' : 'optional'
+    default: return 'info'
+  }
+}
+
+const STEP_TITLE = { install: 'Installer le plugin dans Traefik', version: 'Vérifier la version de Traefik' }
+export const stepTitle = (x) => x.title || STEP_TITLE[x.id] || x.id
+
+// La prochaine étape à faire (ou bloquée), en suivant l'ordre du guide ; « skip » écarte des étapes (ex. le middleware, quand on est en train de le créer).
+export function nextStep(p, st, skip = []) {
+  for (const x of (GUIDES[p.id]?.steps || []).filter((y) => y.id !== 'version' || p.minTraefik)) {
+    if (skip.includes(x.id)) continue
+    const k = stepStatus(x, p, st)
+    if (k === 'todo' || k === 'blocked') return { ...x, status: k }
+  }
+  return null
+}
+
 // Le guide d'installation d'un plugin : ses étapes dans l'ordre (voir GUIDES), l'état de chacune sur ce nœud, et le bouton qui la fait quand Armadok peut la faire.
 export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onChanged }) {
   const { toast, confirm } = useUi(); const qc = useQueryClient(); const [run, setRun] = useState(null); const [busy, setBusy] = useState(''); const nav = useNavigate()
@@ -71,21 +101,8 @@ export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onC
     try { const r = await api.post('/plugins/companion', { kind: p.companion }); setRun({ ...r, what: 'companion' }); onCompanion?.(r); toast(`Projet « ${p.companion} » créé : lancement…`) } catch (e) { toast(e.message, 'err') } finally { setBusy('') }
   }
   const cs = p.companionState
-  const anyGlobal = p.middlewares.some((m) => m.global)
   const steps = g.steps.filter((x) => x.id !== 'version' || p.minTraefik)
-  const statusOf = (x) => {
-    switch (x.id) {
-      case 'version': return p.tooOld ? 'blocked' : st.traefik.version ? 'done' : 'todo'
-      case 'install': return p.tooOld ? 'blocked' : p.declared && !p.outdated ? 'done' : 'todo'
-      case 'companion': return cs?.running ? 'done' : x.needAccessLog && !st.accessLog ? 'blocked' : 'todo'
-      case 'middleware': return p.loaded === 'error' ? 'blocked' : p.middlewares.length ? 'done' : 'todo'
-      case 'global': return anyGlobal ? 'done' : 'todo'
-      case 'where': return anyGlobal ? 'done' : 'info'
-      case 'sites': return 'info'
-      case 'bans': return st.crowdsec?.bans ? 'done' : 'optional'
-      default: return 'info'
-    }
-  }
+  const statusOf = (x) => stepStatus(x, p, st)
   const body = (x) => {
     switch (x.id) {
       case 'version': return <div>Ce plugin demande <b>Traefik {p.minTraefik}</b> ou plus récent. Ce nœud : <b>{st.traefik.version || 'version inconnue'}</b>.{p.tooOld && <> Changez l'image de Traefik dans son compose (par exemple <span className="mono">traefik:v3.7</span>), puis relancez-le.</>}</div>
@@ -119,7 +136,6 @@ export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onC
     }
   }
   const ICON = { done: <CheckCircle2 size={16} style={{ color: 'var(--ok)' }} />, blocked: <TriangleAlert size={16} style={{ color: 'var(--err)' }} /> }
-  const TITLE = { install: 'Installer le plugin dans Traefik', version: 'Vérifier la version de Traefik' }
   return (
     <div className="col" style={{ gap: 12 }}>
       {g.intro && <div className="muted">{g.intro}</div>}
@@ -129,7 +145,7 @@ export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onC
           <li key={x.id} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
             <span style={{ flex: 'none', width: 22, height: 22, borderRadius: 11, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, background: stt === 'done' ? 'transparent' : 'var(--bg2, rgba(127,127,127,.15))' }}>{ICON[stt] || i + 1}</span>
             <div className="col grow" style={{ gap: 4 }}>
-              <div className="row wrap" style={{ gap: 6 }}><b>{x.title || TITLE[x.id]}</b>{stt === 'done' && <Badge kind="ok">fait</Badge>}{stt === 'blocked' && <Badge kind="err">bloqué</Badge>}{stt === 'optional' && <Badge>facultatif</Badge>}</div>
+              <div className="row wrap" style={{ gap: 6 }}><b>{stepTitle(x)}</b>{stt === 'done' && <Badge kind="ok">fait</Badge>}{stt === 'blocked' && <Badge kind="err">bloqué</Badge>}{stt === 'optional' && <Badge>facultatif</Badge>}</div>
               <div className="small">{body(x)}</div>
             </div>
           </li>) })}
@@ -205,6 +221,11 @@ export default function PluginsTab({ onNewMiddleware }) {
             <tr key={m.name}><td><b className="mono">{m.name}</b>{m.error && <div className="small" style={{ color: 'var(--err)' }}>{m.error}</div>}</td><td className="muted">{m.file}</td>
               <td>{m.status === 'enabled' ? <Badge kind="ok">actif</Badge> : m.status === 'unknown' ? <Badge>non vérifié</Badge> : <Badge kind="err">{m.status}</Badge>}</td>
               <td className="actions">{p.global && <label className="row" style={{ gap: 6 }} title="Appliquer à tous les sites du nœud (points d'entrée de Traefik)"><span className="small muted">tous les sites</span><Switch value={m.global} busy={busy === m.name} disabled={!st.canManage || !st.traefik.editable} onChange={(v) => setGlobal(m, v)} /></label>}</td></tr>))}</tbody></table>}
+          {(() => { const n = nextStep(p, st); return n && p.declared && open !== p.id ? (
+            <div className="row wrap" style={{ gap: 8, padding: '8px 10px', borderRadius: 8, background: n.status === 'blocked' ? 'color-mix(in srgb, var(--err) 10%, transparent)' : 'color-mix(in srgb, var(--info) 10%, transparent)' }}>
+              {n.status === 'blocked' ? <TriangleAlert size={15} style={{ color: 'var(--err)' }} /> : <ArrowRight size={15} style={{ color: 'var(--info)' }} />}
+              <span className="grow small"><b>{n.status === 'blocked' ? 'Bloqué' : 'À faire ensuite'} :</b> {stepTitle(n)}</span>
+              <Btn small kind="primary" onClick={() => setOpen(p.id)}>Continuer</Btn></div>) : null })()}
           {open === p.id && <div className="col" style={{ gap: 10, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
             <PluginGuide p={p} st={st} onNewMiddleware={onNewMiddleware} />
             {p.declared && st.canManage && st.traefik.editable && <div><Btn small kind="ghost" disabled={p.middlewares.length > 0} title={p.middlewares.length ? 'Supprimez d\'abord ses middlewares' : ''} onClick={() => uninstall(p)}>Désinstaller</Btn></div>}
