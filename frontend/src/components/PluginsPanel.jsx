@@ -85,6 +85,23 @@ export function nextStep(p, st, skip = []) {
   return null
 }
 
+// Placer un middleware sur tous les sites (ou l'en retirer) : confirmation, vérification par le serveur, relance de Traefik.
+async function doGlobal(m, on, { confirm, toast, setBusy, onJob, refresh }) {
+  const ask = on ? { title: `Protéger tous les sites avec « ${m.name} » ?`, message: 'Il s\'appliquera à TOUS les sites de ce nœud, cette interface comprise. Armadok vérifie d\'abord que Traefik l\'a bien chargé, puis relance Traefik (quelques secondes de coupure).', confirmLabel: 'Protéger tous les sites' }
+    : { title: `Ne plus appliquer « ${m.name} » à tous les sites ?`, message: 'Il ne protégera plus que les sites auxquels vous l\'avez ajouté vous-même. Traefik est relancé.', confirmLabel: 'Retirer' }
+  if (!(await confirm(ask))) return
+  setBusy(m.name)
+  const go = (force) => api.post('/plugins/global', { middleware: m.name, on, force })
+  try {
+    let r
+    try { r = await go(false) } catch (e) {
+      if (e.status !== 428 || !(await confirm({ title: 'Continuer sans vérification ?', message: e.message, confirmLabel: 'Continuer quand même', danger: true }))) throw e
+      r = await go(true)
+    }
+    if (r.job) onJob(r); else refresh()
+  } catch (e) { toast(e.message, 'err') } finally { setBusy('') }
+}
+
 // Le guide d'installation d'un plugin : ses étapes dans l'ordre (voir GUIDES), l'état de chacune sur ce nœud, et le bouton qui la fait quand Armadok peut la faire.
 export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onChanged }) {
   const { toast, confirm } = useUi(); const qc = useQueryClient(); const [run, setRun] = useState(null); const [busy, setBusy] = useState(''); const nav = useNavigate()
@@ -127,9 +144,18 @@ export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onC
           {inEditor ? <div className="muted small">C'est ce que vous faites ici, juste en dessous.</div>
             : p.declared && onNewMiddleware ? <div><Btn small onClick={() => onNewMiddleware(p)}>{p.middlewares.length ? 'Créer un autre middleware' : 'Créer le middleware'}</Btn></div>
               : !p.declared ? <div className="muted small">Possible une fois le plugin installé (étape 1).</div> : null}</div>
-      case 'global': case 'where':
-        return <div className="col" style={{ gap: 4 }}><div>{x.text}</div>{!inEditor && p.middlewares.length > 0 && <div className="muted small">L'interrupteur « tous les sites » est dans la liste des middlewares, au-dessus.</div>}
-          {!st.traefik.editable && <div className="muted small">« Tous les sites » modifie la configuration de démarrage de Traefik : sans projet Traefik géré par Armadok, ajoutez à sa commande <span className="mono">--entrypoints.websecure.http.middlewares=NOM@file</span> (et pareil pour chaque point d'entrée).</div>}</div>
+      case 'global': case 'where': {
+        if (!p.middlewares.length) return <div className="col" style={{ gap: 4 }}><div>{x.text}</div><div className="muted small">Créez d'abord le middleware (étape précédente).</div></div>
+        return <div className="col" style={{ gap: 8 }}><div>{x.text}</div>
+          {p.middlewares.map((m) => <div key={m.name} className="row wrap" style={{ gap: 8 }}>
+            {m.global ? <><Badge kind="ok"><CheckCircle2 size={12} /> « {m.name} » protège tous les sites</Badge>{manage && st.traefik.editable && <Btn small kind="ghost" busy={busy === m.name} disabled={!!run} onClick={() => doGlobal(m, false, { confirm, toast, setBusy, onJob: (r) => setRun({ ...r, what: 'global' }), refresh })}>Retirer</Btn>}</>
+              : manage && st.traefik.editable ? <Btn small kind="primary" busy={busy === m.name} disabled={!!run} onClick={() => doGlobal(m, true, { confirm, toast, setBusy, onJob: (r) => setRun({ ...r, what: 'global' }), refresh })}>Protéger tous les sites avec « {m.name} »</Btn>
+                : <span className="muted small">« {m.name} » : pas encore sur tous les sites.</span>}</div>)}
+          {!st.traefik.editable && <div className="col" style={{ gap: 4 }}><div className="muted small">Armadok ne peut pas modifier votre Traefik : ajoutez cette ligne sous <span className="mono">command:</span> dans son compose (une par point d'entrée), puis relancez-le.</div>
+            <Code text={`      - "--entrypoints.websecure.http.middlewares=${p.middlewares[0].name}@file"`} /></div>}
+          {x.id === 'where' && <div className="muted small">Ou seulement sur certains sites : Sites → ouvrez le site → Protections → ajoutez « {p.middlewares[0].name} ».</div>}
+        </div>
+      }
       case 'bans':
         return <div className="col" style={{ gap: 6 }}><div>{x.text}</div>{!inEditor && <CrowdsecBansSwitch st={st} p={p} />}</div>
       default: return <div>{x.text}</div>
@@ -150,7 +176,7 @@ export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onC
             </div>
           </li>) })}
       </ol>
-      {run && <JobWatch projectId={run.projectId} job={run.job} onDone={(c) => { if (c === 0) toast(run.what === 'install' ? 'Traefik relancé' : 'Service lancé'); setRun(null); refresh() }} />}
+      {run && <JobWatch projectId={run.projectId} job={run.job} onDone={(c) => { if (c === 0) toast(run.what === 'companion' ? 'Service lancé' : 'Traefik relancé'); setRun(null); refresh() }} />}
       {g.after && <div className="muted small">{g.after}</div>}
       {g.help && <div><Btn small kind="ghost" onClick={() => nav(`/help?q=${encodeURIComponent(g.help)}`)}>Ce guide dans l'aide</Btn></div>}
     </div>)
@@ -184,21 +210,7 @@ export default function PluginsTab({ onNewMiddleware }) {
   if (q.error) return <div className="banner err">{q.error.message}</div>
   const st = q.data
   const refresh = () => qc.invalidateQueries({ queryKey: ['plugins'] })
-  const setGlobal = async (m, on) => {
-    const ask = on ? { title: `Placer « ${m.name} » sur tous les sites ?`, message: 'Le middleware est ajouté aux points d\'entrée de Traefik : il s\'applique à TOUS les sites de ce nœud, y compris cette interface. Armadok vérifie d\'abord que Traefik l\'a bien chargé, puis relance Traefik.', confirmLabel: 'Placer et relancer Traefik' }
-      : { title: `Retirer « ${m.name} » de tous les sites ?`, message: 'Il ne s\'appliquera plus qu\'aux sites qui le citent eux-mêmes. Traefik est relancé.', confirmLabel: 'Retirer et relancer Traefik' }
-    if (!(await confirm(ask))) return
-    setBusy(m.name)
-    const go = (force) => api.post('/plugins/global', { middleware: m.name, on, force })
-    try {
-      let r
-      try { r = await go(false) } catch (e) {
-        if (e.status !== 428 || !(await confirm({ title: 'Placer sans vérification ?', message: e.message, confirmLabel: 'Placer quand même', danger: true }))) throw e
-        r = await go(true)
-      }
-      if (r.job) setRun(r); else refresh()
-    } catch (e) { toast(e.message, 'err') } finally { setBusy('') }
-  }
+  const setGlobal = (m, on) => doGlobal(m, on, { confirm, toast, setBusy, onJob: setRun, refresh })
   const uninstall = async (p) => {
     if (!(await confirm({ title: `Désinstaller ${p.label} ?`, message: 'Les lignes du plugin sont retirées de la configuration de démarrage de Traefik, puis Traefik est relancé.', confirmLabel: 'Désinstaller' }))) return
     try { const r = await api.post(`/plugins/${p.id}/uninstall`); if (r.job) setRun(r); else refresh() } catch (e) { toast(e.message, 'err') }
@@ -220,7 +232,7 @@ export default function PluginsTab({ onNewMiddleware }) {
           {p.middlewares.length > 0 && <table className="t small"><tbody>{p.middlewares.map((m) => (
             <tr key={m.name}><td><b className="mono">{m.name}</b>{m.error && <div className="small" style={{ color: 'var(--err)' }}>{m.error}</div>}</td><td className="muted">{m.file}</td>
               <td>{m.status === 'enabled' ? <Badge kind="ok">actif</Badge> : m.status === 'unknown' ? <Badge>non vérifié</Badge> : <Badge kind="err">{m.status}</Badge>}</td>
-              <td className="actions">{p.global && <label className="row" style={{ gap: 6 }} title="Appliquer à tous les sites du nœud (points d'entrée de Traefik)"><span className="small muted">tous les sites</span><Switch value={m.global} busy={busy === m.name} disabled={!st.canManage || !st.traefik.editable} onChange={(v) => setGlobal(m, v)} /></label>}</td></tr>))}</tbody></table>}
+              <td className="actions">{p.global && <label className="row" style={{ gap: 6 }} title="Appliquer à tous les sites du nœud (points d'entrée de Traefik)"><span className="small muted">protège tous les sites</span><Switch value={m.global} busy={busy === m.name} disabled={!st.canManage || !st.traefik.editable} onChange={(v) => setGlobal(m, v)} /></label>}</td></tr>))}</tbody></table>}
           {(() => { const n = nextStep(p, st); return n && p.declared && open !== p.id ? (
             <div className="row wrap" style={{ gap: 8, padding: '8px 10px', borderRadius: 8, background: n.status === 'blocked' ? 'color-mix(in srgb, var(--err) 10%, transparent)' : 'color-mix(in srgb, var(--info) 10%, transparent)' }}>
               {n.status === 'blocked' ? <TriangleAlert size={15} style={{ color: 'var(--err)' }} /> : <ArrowRight size={15} style={{ color: 'var(--info)' }} />}

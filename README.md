@@ -535,17 +535,17 @@ Traefik télécharge le plugin **depuis GitHub à son démarrage** : il lui faut
   1. Installer le plugin dans Traefik (Traefik est relancé).
   2. Créer et lancer le projet `crowdsec` (l'agent ; il faut le journal d'accès de Traefik activé).
   3. Créer le middleware et *Remplir la clé de l'agent*.
-  4. Le placer sur *tous les sites*.
+  4. *Protéger tous les sites* (un bouton dans le guide).
   5. Facultatif : confier les bannissements d'Armadok à CrowdSec.
 - **Blocage par pays**
   1. Vérifier que Traefik est en 3.5 ou plus.
   2. Installer le plugin.
   3. Créer le middleware et choisir les pays (bloqués, ou seuls autorisés).
-  4. Le placer sur *tous les sites* ou sur quelques sites.
+  4. *Protéger tous les sites*, ou l'ajouter à quelques sites.
 - **fail2ban**
   1. Installer le plugin.
   2. Créer le middleware (par défaut : 4 erreurs en 10 min ⇒ bannie 3 h).
-  3. Le placer sur *tous les sites* ou sur les sites qui ont une page de connexion.
+  3. *Protéger tous les sites*, ou seulement ceux qui ont une page de connexion.
 - **Sablier**
   1. Installer le plugin.
   2. Créer et lancer le projet `sablier`.
