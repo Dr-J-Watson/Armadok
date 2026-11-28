@@ -1600,7 +1600,31 @@ def p_rename(a: dict) -> dict:
         if any(j["dir"] == str(d) and not j["done"] for j in _jobs.values()):
             raise StoreError("Une commande tourne dans ce projet : attendez qu'elle se termine", 409)
         os.rename(d, target)
+    _move_history(d, target)
     return {"path": str(target), "name": name}
+
+
+def _move_history(old: Path, new: Path, limit: int = 50000) -> int:
+    """L'historique d'un fichier est rangé sous une empreinte de son chemin complet : après un renommage du dossier, on le range sous le nouveau chemin."""
+    hist = settings.data_dir / "project-history"
+    if not hist.is_dir():
+        return 0
+    moved = seen = 0
+    for root, dirs, files in os.walk(new):
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and x != ".git"]
+        for f in files:
+            seen += 1
+            if seen > limit:
+                return moved
+            rel = os.path.relpath(os.path.join(root, f), new)
+            src, dst = _hist_dir(old, rel), _hist_dir(new, rel)
+            if src.is_dir() and not dst.exists():
+                try:
+                    src.rename(dst)
+                    moved += 1
+                except OSError:
+                    pass
+    return moved
 
 
 OPS = {"p_make_targets": p_make_targets, "p_exec_make_run": p_exec_make_run, "p_chain": p_chain, "p_exec_steps": p_exec_steps, "p_create": p_create, "p_info": p_info, "p_discover": p_discover, "p_project": p_project, "p_tree": p_tree, "p_read": p_read, "p_write": p_write, "p_delete_file": p_delete_file,

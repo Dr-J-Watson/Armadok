@@ -741,3 +741,16 @@ def test_rename_folder_with_fixed_compose_name(pj):
     with pytest.raises(Exception) as e:
         project_ops.p_rename({"dir": str(base), "name": "autre"})
     assert getattr(e.value, "status", 0) == 409                                         # jamais une racine
+
+
+def test_rename_folder_keeps_file_history(pj):
+    h, base = pj["h"], pj["base"]
+    (base / "hist").mkdir()
+    (base / "hist" / "compose.yaml").write_text("services:\n  a:\n    image: x\n")
+    pid = pid_of(pj, "hist")
+    assert client.put(f"/api/projects/{pid}/file", headers=h, json={"rel": "compose.yaml", "content": "services:\n  a:\n    image: y\n"}).status_code == 200
+    before = client.get(f"/api/projects/{pid}/history?rel=compose.yaml", headers=h).json()
+    assert before
+    assert client.put(f"/api/projects/{pid}/rename", headers=h, json={"folder": "hist2"}).status_code == 200
+    after = client.get(f"/api/projects/{pid}/history?rel=compose.yaml", headers=h).json()
+    assert len(after) == len(before)                                                     # l'historique suit le dossier
