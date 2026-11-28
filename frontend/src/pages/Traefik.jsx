@@ -301,7 +301,7 @@ export function ItemEditor({ item, isNew, proto: p0, kind: k0, template, items, 
                   ? <TypeHeader type={type} preset={preset} desc={catalog[type]?.desc} onBack={() => { setSpec({}); if (isNew && from === 'gallery') setGallery(true); else setAllTypes(true) }} backLabel={isNew && from === 'gallery' ? 'Retour' : 'Changer de type'} />
                   : <TypePicker catalog={catalog} kind={kind} type={type} onBack={guided && isNew && !type ? () => { setAllTypes(false); setGallery(true) } : guided && type ? () => setAllTypes(false) : null}
                     onChange={(t) => { setSpec(t ? { [t]: {} } : {}); if (t) { setAllTypes(false); setFrom('list') } }} />)}
-                {type === 'plugin' && kind === 'middlewares' ? <PluginForm value={body} onChange={setBody} ctx={ctx} rawFields={fields} />
+                {type === 'plugin' && kind === 'middlewares' ? <PluginForm value={body} onChange={setBody} ctx={ctx} rawFields={fields} name={name.trim()} />
                   : fields && (!catalog || type) && <SchemaForm key={type} fields={fields} value={body} onChange={setBody} ctx={ctx} show={preset?.show} />}
               </>)
           )}

@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { ArrowLeft, KeyRound, Wrench } from 'lucide-react'
-import { api } from '../api.js'
-import { Btn, useUi } from './ui.jsx'
+import { ArrowLeft, CheckCircle2, Globe, Wrench } from 'lucide-react'
+import { Btn } from './ui.jsx'
+import { FORMS } from './PluginForms.jsx'
 import SchemaForm from './SchemaForm.jsx'
 import { PluginBadges, PluginGuide, PluginIcon, usePlugins } from './PluginsPanel.jsx'
 import { PLUGIN_UI } from '../traefik/plugins.js'
 
 // Le type « Plugin » d'un middleware : on choisit dans le catalogue (installation guidée puis formulaire), ou « autre plugin » en YAML brut.
-export default function PluginForm({ value, onChange, ctx, rawFields }) {
-  const q = usePlugins(); const { toast } = useUi()
+export default function PluginForm({ value, onChange, ctx, rawFields, name }) {
+  const q = usePlugins()
   const key = Object.keys(value || {})[0]
   const plugins = q.data?.plugins || []
   const p = plugins.find((x) => x.key === key)
@@ -42,9 +42,8 @@ export default function PluginForm({ value, onChange, ctx, rawFields }) {
   const body = value[key] || {}
   const setBody = (v) => onChange({ [key]: v || {} })
   const showSetup = setup ?? (!p.declared || p.outdated || p.loaded === 'error')
-  const fillKey = async () => {
-    try { const r = await api.get('/plugins/crowdsec/key'); setBody({ ...body, crowdsecLapiKey: r.key, crowdsecLapiHost: body.crowdsecLapiHost || r.lapiHost }); toast('Clé de l\'agent remplie') } catch (e) { toast(e.message, 'err') }
-  }
+  const Form = FORMS[p.id]
+  const mw = p.middlewares.find((m) => m.name === name)
   return (
     <div className="col gap-lg">
       <div className="mwhead"><span className="ic"><PluginIcon id={p.id} /></span>
@@ -52,9 +51,9 @@ export default function PluginForm({ value, onChange, ctx, rawFields }) {
         <Btn small onClick={() => onChange({})}><ArrowLeft size={14} /> Changer</Btn></div>
       {showSetup ? <div className="card col" style={{ gap: 8 }}><PluginGuide inEditor p={p} st={q.data} onCompanion={(r) => r.lapiKey && setBody({ ...body, crowdsecLapiKey: r.lapiKey, crowdsecLapiHost: r.lapiHost })} />
         {p.declared && <div><Btn small kind="ghost" onClick={() => setSetup(false)}>Masquer le guide</Btn></div>}</div>
-        : <div><Btn small kind="ghost" onClick={() => setSetup(true)}>Guide d'installation et état du plugin</Btn></div>}
-      {p.id === 'crowdsec' && !body.crowdsecLapiKey && q.data?.canManage && q.data?.crowdsec?.project && <div><Btn small onClick={fillKey}><KeyRound size={13} /> Remplir la clé de l'agent créé par Armadok</Btn></div>}
-      <SchemaForm key={key} fields={ui.fields} value={body} onChange={setBody} ctx={ctx} show={ui.show} />
-      {p.global && <div className="muted small">Pour qu'il s'applique à tous les sites du nœud d'un coup : Traefik → Plugins → « tous les sites », une fois enregistré et chargé par Traefik. Sinon, ajoutez-le aux sites voulus comme toute protection.</div>}
+        : <div><Btn small kind="ghost" onClick={() => setSetup(true)}>Guide d'installation</Btn></div>}
+      {Form ? <Form value={body} onChange={setBody} st={q.data} /> : <SchemaForm key={key} fields={ui.fields} value={body} onChange={setBody} ctx={ctx} show={ui.show} />}
+      {p.global && <div className="row small" style={{ gap: 6 }}>{mw?.global ? <><CheckCircle2 size={14} style={{ color: 'var(--ok)' }} /> Appliqué à tous les sites du nœud.</>
+        : <><Globe size={14} className="muted" /><span className="muted">Pas sur tous les sites. Après l'enregistrement : Traefik → Plugins → interrupteur « tous les sites ». Ou ajoutez-le à certains sites seulement.</span></>}</div>}
     </div>)
 }
