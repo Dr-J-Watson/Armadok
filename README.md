@@ -554,7 +554,7 @@ Traefik télécharge le plugin **depuis GitHub à son démarrage** : il lui faut
 
 Quand Traefik n'est pas un projet géré par Armadok, l'étape « installer » affiche à la place les lignes à ajouter sous `command:` (et le volume `plugins-storage`), puis la commande pour relancer Traefik.
 
-**Sur tous les sites** : un middleware peut être placé sur les points d'entrée de Traefik (`--entrypoints.<nom>.http.middlewares`) : il s'applique alors à tous les sites du nœud, interface comprise. Armadok refuse tant que Traefik ne l'a pas chargé, et refuse de le supprimer ou de le renommer tant qu'il y est placé.
+**Sur tous les sites** : **Traefik → Middlewares**, section *Appliqués à tous les sites* : la liste ordonnée des middlewares qui passent sur chaque requête du nœud, interface comprise (ajouter, retirer, monter, descendre, glisser-déposer). Ils vivent dans une chaîne `to-all-sites` (fichier `zz-webui-all-sites.yml`), seul middleware placé sur les points d'entrée (`--entrypoints.<nom>.http.middlewares=to-all-sites@file`) : la modifier ne relance pas Traefik. Seule la mise en place relance Traefik une fois, et y reprend les middlewares déjà placés. Armadok refuse d'ajouter un middleware que Traefik n'a pas chargé, et de supprimer, désactiver ou renommer un middleware de la chaîne.
 
 **Ce qui s'adapte dans l'interface**
 - **Bannies** : les bannissements d'Armadok (à la main ou par l'automod) peuvent être confiés à CrowdSec. Même liste, mêmes durées, même limite : chacun devient une décision de l'agent (trois commandes `cscli` fixes, dans son conteneur seulement), et `zz-webui-bans.yml` est retiré. Les décisions prises par l'agent lui-même s'affichent à part.

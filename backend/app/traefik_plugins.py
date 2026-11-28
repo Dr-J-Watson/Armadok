@@ -180,7 +180,7 @@ def state(node: dict, store, live: dict | None = None) -> dict:
     items, _ = store.items()
     by_key = middlewares_by_plugin(items)
     flags = t.get("flags") or {}
-    glob = global_middlewares(flags)
+    glob = expand_globals(flags, items)
     set_setting(node["id"], "globals", sorted(glob))   # mémorisé : protège ces middlewares d'une suppression (voir routes_traefik)
     version = (live or {}).get("version") or t.get("imageVersion") or ""
     lmw = (live or {}).get("middlewares")
@@ -216,7 +216,8 @@ def state(node: dict, store, live: dict | None = None) -> dict:
     return {"traefik": {"found": t.get("found", False), "container": t.get("container"), "running": t.get("running", False), "version": version, "editable": bool(t.get("project")),
                         "project": t.get("project"), "live": bool((live or {}).get("available")), "liveMiddlewares": lmw is not None, "entrypoints": entrypoints(flags),
                         "storageMounted": any((m.get("destination") or "") == STORAGE for m in t.get("mounts") or [])},
-            "accessLog": bool(flags.get("accesslog.filepath")), "plugins": out, "globals": glob, "crowdsec": crowdsec_settings(node["id"]), "geoblock": blocked_countries(items, set(glob))}
+            "accessLog": bool(flags.get("accesslog.filepath")), "plugins": out, "globals": glob,
+            "allSites": {"middlewares": current_globals(flags, items, entrypoints(flags)), "chain": CHAIN, "hot": _adopted(flags, entrypoints(flags)), "max": MAX_GLOBALS}, "crowdsec": crowdsec_settings(node["id"]), "geoblock": blocked_countries(items, set(glob))}
 
 
 # ------------------------------------------------------------------ écrire la configuration statique (compose du projet Traefik)
@@ -307,45 +308,126 @@ def uninstall(ctx, pid: str) -> dict:
     return apply_static(ctx, {k: None for k in static_flags(pid)}, None, f"plugin {p['label']} retiré, Traefik relancé")
 
 
-def set_global(ctx, name: str, on: bool, force: bool = False) -> dict:
-    """Place (ou retire) un middleware sur tous les points d'entrée publics : il s'applique alors à TOUS les sites du nœud."""
+def _chain(flags: dict[str, str], ep: str) -> list[str]:
+    """Les middlewares placés sur ce point d'entrée, dans l'ordre où Traefik les applique."""
+    return [x.strip() for x in (flags.get(f"entrypoints.{ep}.http.middlewares") or "").split(",") if x.strip()]
+
+
+def _check_loaded(ctx, name: str, force: bool) -> None:
+    """Refuse de placer sur tous les sites un middleware que Traefik n'a pas chargé : il les couperait tous."""
     from .traefik_live import forget, live_status
+    items, _ = ctx.store.items()
+    if not any(i["proto"] == "http" and i["kind"] == "middlewares" and i["name"] == name for i in items):
+        raise PluginError(f"Middleware « {name} » introuvable", 404)
+    forget(ctx.id)
+    lmw = (live_status(ctx.node) or {}).get("middlewares")
+    lv = (lmw or {}).get(f"{name}@file")
+    if lmw is not None and lv is None:
+        raise PluginError(f"Traefik ne connaît pas « {name} » (désactivé, plugin non chargé ou réglage refusé) : le placer sur tous les sites les couperait tous", 409)
+    if lv is None and not force:
+        raise PluginError(f"Impossible de vérifier que Traefik a chargé « {name} » (API de Traefik non lue) : s'il était cassé, TOUS les sites tomberaient. Confirmez pour forcer.", 428)
+    if lv is not None and (lv.get("status") != "enabled" or lv.get("error")):
+        raise PluginError(f"Traefik n'a pas chargé « {name} » (plugin absent ou réglage invalide) : le placer sur tous les sites les couperait tous", 409)
+
+
+CHAIN = "to-all-sites"                 # le middleware « chain » placé une fois pour toutes sur les points d'entrée
+CHAIN_REF = f"{CHAIN}@file"
+CHAIN_FILE = "zz-webui-all-sites.yml"  # « zz » : fichier géré par l'interface, le rangement n'y touche jamais
+MAX_GLOBALS = 20
+
+
+def chain_members(items: list[dict]) -> list[str] | None:
+    """Les middlewares de la chaîne « tous les sites », dans l'ordre (None : la chaîne n'existe pas)."""
+    it = next((i for i in items if i["proto"] == "http" and i["kind"] == "middlewares" and i["name"] == CHAIN), None)
+    if not it:
+        return None
+    return [str(x) for x in (((it.get("spec") or {}).get("chain") or {}).get("middlewares") or [])]
+
+
+def _adopted(flags: dict[str, str], eps: list[str]) -> bool:
+    """Les points d'entrée ne portent plus que la chaîne : la modifier se fait à chaud, sans relancer Traefik."""
+    return bool(eps) and all(_chain(flags, ep) == [CHAIN_REF] for ep in eps)
+
+
+def expand_globals(flags: dict[str, str], items: list[dict]) -> dict[str, list[str]]:
+    """Middlewares appliqués à tous les sites : ceux des points d'entrée, plus ceux de la chaîne (et la chaîne elle-même)."""
+    glob = global_middlewares(flags)
+    if CHAIN in glob:
+        for ref in chain_members(items) or []:
+            glob.setdefault(ref.split("@")[0], list(glob[CHAIN]))
+    return glob
+
+
+def current_globals(flags: dict[str, str], items: list[dict], eps: list[str]) -> list[str]:
+    """La liste ordonnée des middlewares appliqués à tous les sites, telle que l'interface la montre (chaîne dépliée)."""
+    out: list[str] = []
+    for ep in eps:
+        for ref in _chain(flags, ep):
+            for x in ((chain_members(items) or []) if ref == CHAIN_REF else [ref]):
+                x = x if "@" in x else f"{x}@file"
+                if x not in out:
+                    out.append(x)
+    return out
+
+
+def set_global(ctx, name: str, on: bool, force: bool = False) -> dict:
+    """Place (ou retire) un middleware sur tous les sites du nœud (à la fin de la chaîne)."""
     t = traefik_info(ctx.node)
+    flags = t.get("flags") or {}
+    items, _ = ctx.store.items()
+    cur = current_globals(flags, items, entrypoints(flags))
+    ref = f"{name}@file"
+    nxt = ([*cur, ref] if ref not in cur else cur) if on else [x for x in cur if x.split("@")[0] != name]
+    return set_global_order(ctx, nxt, force, t)
+
+
+def set_global_order(ctx, refs: list[str], force: bool = False, t: dict | None = None) -> dict:
+    """Remplace la liste ordonnée des middlewares appliqués à tous les sites. Elle vit dans le middleware « chain » to-all-sites (fichier
+    zz-webui-all-sites.yml), seul middleware placé sur les points d'entrée : la changer ne relance pas Traefik. La toute première fois, les middlewares
+    déjà placés sur les points d'entrée passent dans la chaîne et la commande de Traefik est réécrite (une seule relance).
+    Un middleware du fichier ajouté est d'abord vérifié (chargé par Traefik) ; une référence d'un autre fournisseur (« nom@docker »…) n'est acceptée
+    que si elle est déjà placée (on peut la déplacer ou la retirer, pas l'inventer)."""
+    t = t or traefik_info(ctx.node)
     flags = t.get("flags") or {}
     eps = entrypoints(flags)
     if not eps:
         raise PluginError("Aucun point d'entrée trouvé dans la commande de Traefik", 409)
-    if on:
-        items, _ = ctx.store.items()
-        it = next((i for i in items if i["proto"] == "http" and i["kind"] == "middlewares" and i["name"] == name), None)
-        if not it:
-            raise PluginError("Middleware introuvable", 404)
-        forget(ctx.id)
-        lmw = (live_status(ctx.node) or {}).get("middlewares")
-        lv = (lmw or {}).get(f"{name}@file")
-        if lmw is not None and lv is None:
-            raise PluginError("Traefik ne connaît pas ce middleware (plugin non chargé ou réglage refusé) : le placer sur tous les sites les couperait tous", 409)
-        if lv is None and not force:
-            raise PluginError("Impossible de vérifier que Traefik a chargé ce middleware (API de Traefik non lue) : s'il était cassé, TOUS les sites tomberaient. Confirmez pour forcer.", 428)
-        if lv is not None and (lv.get("status") != "enabled" or lv.get("error")):
-            raise PluginError("Traefik n'a pas chargé ce middleware (plugin absent ou réglage invalide) : le placer sur tous les sites les couperait tous", 409)
-    changes = {}
-    for ep in eps:
-        key = f"entrypoints.{ep}.http.middlewares"
-        cur = [x.strip() for x in (flags.get(key) or "").split(",") if x.strip()]
-        ref = f"{name}@file"
-        nxt = ([*cur, ref] if ref not in cur else cur) if on else [x for x in cur if x.split("@")[0] != name]
-        if nxt != cur:
-            changes[key] = ",".join(nxt) if nxt else None
-    if not changes:
+    items, _ = ctx.store.items()
+    present = set(current_globals(flags, items, eps))
+    out: list[str] = []
+    for raw in refs:
+        ref = raw.strip()
+        if "@" not in ref:
+            ref += "@file"
+        name, prov = ref.split("@", 1)
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or not re.fullmatch(r"[a-z0-9-]+", prov):
+            raise PluginError(f"Nom de middleware invalide : {raw}", 422)
+        if name == CHAIN:
+            raise PluginError(f"« {CHAIN} » est la chaîne elle-même", 422)
+        if ref in out:
+            raise PluginError(f"« {name} » apparaît deux fois", 422)
+        if ref not in present:
+            if prov != "file":
+                raise PluginError(f"« {ref} » ne vient pas des fichiers d'Armadok : il ne peut pas être ajouté d'ici", 422)
+            _check_loaded(ctx, name, force)
+        out.append(ref)
+    if len(out) > MAX_GLOBALS:
+        raise PluginError(f"{MAX_GLOBALS} middlewares au plus sur tous les sites", 422)
+    adopted = _adopted(flags, eps)
+    if not adopted and not t.get("project"):
+        raise PluginError("Le Traefik de ce nœud n'est pas un projet Compose dans les racines de projets : Armadok ne peut pas y placer la chaîne", 409)
+    if adopted and out == (chain_members(items) or []):
         return {"changed": False}
-    r = apply_static(ctx, changes, None, f"middleware {name} {'placé sur' if on else 'retiré de'} tous les sites ({', '.join(eps)})")
-    after = {**flags, **{k: v for k, v in changes.items() if v is not None}}
-    for k, v in changes.items():
-        if v is None:
-            after.pop(k, None)
-    set_setting(ctx.id, "globals", sorted(global_middlewares(after)))   # tout de suite : protège ce middleware sans attendre la prochaine lecture
-    return r
+    # la chaîne d'abord : quand Traefik relit sa commande (première fois), elle existe déjà
+    ctx.store.upsert("http", "middlewares", CHAIN, {"chain": {"middlewares": [x.removesuffix("@file") for x in out]}}, file=CHAIN_FILE)
+    names = sorted({CHAIN, *(x.split("@")[0] for x in out)})
+    set_setting(ctx.id, "globals", names)   # tout de suite : protège ces middlewares (suppression, désactivation) sans attendre la prochaine lecture
+    what = f"middlewares de tous les sites : {', '.join(x.split('@')[0] for x in out) or 'aucun'}"
+    if adopted:
+        ctx.audit("traefik.plugins", what)
+        return {"changed": True, "hot": True}
+    r = apply_static(ctx, {f"entrypoints.{ep}.http.middlewares": CHAIN_REF for ep in eps}, None, f"{what} — chaîne {CHAIN} placée sur {', '.join(eps)}, Traefik relancé")
+    return {**r, "hot": False}
 
 
 def protected_globals(node_id: str) -> set[str]:

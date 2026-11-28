@@ -76,6 +76,17 @@ def set_global(body: GlobalBody, ctx: NodeCtx = Depends(_cap("node.plugins"))):
     return _do(tp.set_global, ctx, body.middleware, body.on, body.force)
 
 
+class GlobalOrderBody(BaseModel):
+    middlewares: list[str] = Field(max_length=tp.MAX_GLOBALS)
+    force: bool = False
+
+
+@router.put("/global")
+def set_global_order(body: GlobalOrderBody, ctx: NodeCtx = Depends(_cap("node.plugins"))):
+    """La chaîne complète des middlewares appliqués à tous les sites, dans l'ordre (ajouter, retirer, déplacer en une seule relance)."""
+    return _do(tp.set_global_order, ctx, body.middlewares, body.force)
+
+
 class CrowdsecBansBody(BaseModel):
     on: bool
     container: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")

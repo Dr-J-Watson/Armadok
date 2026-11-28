@@ -195,8 +195,53 @@ def test_set_global_refuses_an_unloaded_middleware(root, monkeypatch):
     monkeypatch.setattr(tp, "apply_static", lambda ctx, changes, volume, what: seen.update(changes) or {"changed": True})
     monkeypatch.setattr(live, "live_status", lambda node: {"available": True, "middlewares": {"geo-test@file": {"status": "enabled"}}})
     assert client.post("/api/plugins/global", headers=h, json={"middleware": "geo-test", "on": True}).status_code == 200
-    assert seen == {"entrypoints.web.http.middlewares": "geo-test@file", "entrypoints.websecure.http.middlewares": "geo-test@file"}
+    assert seen == {"entrypoints.web.http.middlewares": "to-all-sites@file", "entrypoints.websecure.http.middlewares": "to-all-sites@file"}
+    tp.set_setting(nid, "globals", [])
+    client.delete("/api/traefik/item?proto=http&kind=middlewares&name=to-all-sites", headers=h)
     client.delete("/api/traefik/item?proto=http&kind=middlewares&name=geo-test", headers=h)
+
+
+def test_all_sites_chain_moves_existing_then_changes_without_restart(root, monkeypatch):
+    """Première fois : les middlewares déjà placés passent dans la chaîne (une relance). Ensuite : ordre, ajout, retrait à chaud."""
+    h, nid = root
+    for n in ("ban-a", "hdr-b", "new-c"):
+        client.put("/api/traefik/item", headers=h, json={"proto": "http", "kind": "middlewares", "name": n, "spec": {"headers": {"customResponseHeaders": {"X-T": n}}}})
+    state = {"flags": "traefik --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 --entrypoints.traefik.address=:8080"
+                      " --entrypoints.web.http.middlewares=ban-a@file,hdr-b@file --entrypoints.websecure.http.middlewares=ban-a@file,hdr-b@file"}
+    monkeypatch.setattr(tp, "traefik_info", lambda node: {"found": True, "flags": tp.flags_of(state["flags"]), "project": {"dir": "/x", "file": "c.yml", "service": "traefik"}})
+    import app.traefik_live as live
+    monkeypatch.setattr(live, "live_status", lambda node: {"available": True, "middlewares": {f"{n}@file": {"status": "enabled"} for n in ("ban-a", "hdr-b", "new-c")}})
+    restarts = []
+
+    def fake_static(ctx, changes, volume, what):
+        restarts.append(changes)
+        state["flags"] = "traefik --entrypoints.web.address=:80 --entrypoints.websecure.address=:443 --entrypoints.traefik.address=:8080 " + " ".join(f"--{k}={v}" for k, v in changes.items())
+        return {"changed": True, "job": None}
+    monkeypatch.setattr(tp, "apply_static", fake_static)
+    st = client.get("/api/plugins", headers=h).json()
+    assert st["allSites"]["middlewares"] == ["ban-a@file", "hdr-b@file"] and not st["allSites"]["hot"]
+    r = client.put("/api/plugins/global", headers=h, json={"middlewares": ["hdr-b", "ban-a"]})
+    assert r.status_code == 200 and r.json()["hot"] is False
+    assert restarts == [{"entrypoints.web.http.middlewares": "to-all-sites@file", "entrypoints.websecure.http.middlewares": "to-all-sites@file"}]
+    st = client.get("/api/plugins", headers=h).json()
+    assert st["allSites"] == {"middlewares": ["hdr-b@file", "ban-a@file"], "chain": "to-all-sites", "hot": True, "max": tp.MAX_GLOBALS}
+    # ensuite : à chaud
+    r = client.put("/api/plugins/global", headers=h, json={"middlewares": ["new-c", "hdr-b"]})
+    assert r.status_code == 200 and r.json()["hot"] is True and len(restarts) == 1
+    assert client.get("/api/plugins", headers=h).json()["allSites"]["middlewares"] == ["new-c@file", "hdr-b@file"]
+    assert client.post("/api/plugins/global", headers=h, json={"middleware": "ban-a", "on": True}).json()["hot"] is True
+    assert client.get("/api/plugins", headers=h).json()["allSites"]["middlewares"] == ["new-c@file", "hdr-b@file", "ban-a@file"]
+    # protégés tant qu'ils sont dans la chaîne ; la chaîne elle-même aussi
+    assert client.delete("/api/traefik/item?proto=http&kind=middlewares&name=new-c", headers=h).status_code == 409
+    assert client.delete("/api/traefik/item?proto=http&kind=middlewares&name=to-all-sites", headers=h).status_code == 409
+    assert client.put("/api/plugins/global", headers=h, json={"middlewares": ["ghost"]}).status_code in (404, 409, 428)
+    assert client.put("/api/plugins/global", headers=h, json={"middlewares": ["x@docker"]}).status_code == 422
+    assert client.put("/api/plugins/global", headers=h, json={"middlewares": ["hdr-b", "hdr-b@file"]}).status_code == 422
+    assert client.put("/api/plugins/global", headers=h, json={"middlewares": []}).json()["hot"] is True
+    assert client.get("/api/plugins", headers=h).json()["allSites"]["middlewares"] == []
+    tp.set_setting(nid, "globals", [])
+    for n in ("ban-a", "hdr-b", "new-c", "to-all-sites"):
+        client.delete(f"/api/traefik/item?proto=http&kind=middlewares&name={n}", headers=h)
 
 
 def test_plugin_rights(root):

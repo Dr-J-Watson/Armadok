@@ -6,6 +6,9 @@ import { Badge, Btn, Empty, Info, Loading, SearchBox, Switch, useUi } from '../c
 import { useToggler } from '../components/Toggle.jsx'
 import { ItemEditor, useMeta, useOverview } from './Traefik.jsx'
 import { humanOf, techName } from '../traefik/human.js'
+import AllSitesChain from '../components/AllSitesChain.jsx'
+
+const CHAIN = 'to-all-sites'   // la chaîne « tous les sites » : gérée par la section du haut, pas comme une carte
 
 const CATEGORIES = [
   ['security', 'Sécurité & accès', 'Mot de passe, liste d\'IP, authentification externe, en-têtes de sécurité…'],
@@ -23,11 +26,11 @@ export default function Middlewares() {
   const [q, setQ] = useState(''); const [edit, setEdit] = useState(null)
   const items = ov.data?.items || []
 
-  const list = useMemo(() => items.filter((i) => i.kind === 'middlewares' && i.proto !== 'tls')
+  const list = useMemo(() => items.filter((i) => i.kind === 'middlewares' && i.proto !== 'tls' && !(i.proto === 'http' && i.name === CHAIN))
     .filter((i) => !q || `${i.name} ${humanOf(i.type)[0]} ${techName(i.type)} ${i.type}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name)), [items, q])
   const sections = CATEGORIES.map(([id, title, hint]) => ({ id, title, hint, rows: list.filter((m) => humanOf(m.type)[2] === id || (id === 'other' && !CATEGORIES.some(([c]) => c === humanOf(m.type)[2]))) })).filter((s) => s.rows.length)
-  const total = items.filter((i) => i.kind === 'middlewares' && i.proto !== 'tls').length
+  const total = items.filter((i) => i.kind === 'middlewares' && i.proto !== 'tls' && !(i.proto === 'http' && i.name === CHAIN)).length
   const off = items.filter((i) => i.kind === 'middlewares' && i.disabled).length
 
   const del = useMutation({
@@ -47,6 +50,7 @@ export default function Middlewares() {
           <p>{total} au total{off > 0 && <> · <b>{off}</b> désactivé(s)</>} · les protections appliquées avant d'envoyer la requête à l'application.</p></div>
         <Btn kind="primary" className="right" onClick={() => setEdit({ isNew: true })}><Plus size={15} /> Nouveau middleware</Btn>
       </div>
+      <AllSitesChain items={items} />
       <div className="row" style={{ marginBottom: 14 }}><SearchBox value={q} onChange={setQ} placeholder="Chercher un middleware ou un type…" /></div>
       {sections.length === 0 && <div className="card"><Empty>{total ? 'Aucun résultat.' : <>Aucun middleware pour l'instant.<br /><Btn kind="primary" style={{ marginTop: 12 }} onClick={() => setEdit({ isNew: true })}><Plus size={14} /> Créer le premier</Btn></>}</Empty></div>}
       <div className="col" style={{ gap: 22 }}>
@@ -64,7 +68,7 @@ export default function Middlewares() {
                         <span className="muted small"><b>{techName(m.type)}</b> · {humanOf(m.type)[0]}</span>
                       </div>
                       {m.disabled && <Badge kind="warn" className="badge-off"><Pause size={10} /> désactivé</Badge>}
-                      <Switch value={!m.disabled} busy={busy} disabled={m.global && !m.disabled} title={m.global ? 'Protège tous les sites : retirez-le d\'abord de « tous les sites » (Traefik → Plugins) pour pouvoir le désactiver' : m.disabled ? 'Réactiver' : 'Désactiver : le retire de tous les sites qui l\'utilisent, réversible'} onChange={(on) => toggle({ ids: [m.id], enable: on, label: `« ${m.name} »` })} />
+                      <Switch value={!m.disabled} busy={busy} disabled={m.global && !m.disabled} title={m.global ? 'Appliqué à tous les sites : retirez-le d\'abord de « Appliqués à tous les sites » (en haut) pour pouvoir le désactiver' : m.disabled ? 'Réactiver' : 'Désactiver : le retire de tous les sites qui l\'utilisent, réversible'} onChange={(on) => toggle({ ids: [m.id], enable: on, label: `« ${m.name} »` })} />
                     </div>
                     <div className="row wrap small" style={{ gap: 5 }} title="Les routeurs et groupes qui utilisent ce middleware">
                       <span className="muted">Utilisé par</span>
