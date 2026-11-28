@@ -185,6 +185,13 @@ def state(node: dict, store, live: dict | None = None) -> dict:
     version = (live or {}).get("version") or t.get("imageVersion") or ""
     lmw = (live or {}).get("middlewares")
     out = []
+    companions = {}
+    for kind, cname in (("crowdsec", crowdsec_settings(node["id"])["container"]), ("sablier", "sablier")):
+        try:
+            c = node_op(node, "d_container", {"id": cname})
+            companions[kind] = {"container": cname, "exists": True, "running": (c.get("state") or "") == "running"}
+        except Exception:  # noqa: BLE001 - absent, ou pas de Docker sur ce nœud
+            companions[kind] = {"container": cname, "exists": False, "running": False}
     for pid, p in CATALOG.items():
         mod = flags.get(f"experimental.plugins.{p['key']}.modulename", "")
         ver = flags.get(f"experimental.plugins.{p['key']}.version", "")
@@ -203,13 +210,13 @@ def state(node: dict, store, live: dict | None = None) -> dict:
         loaded = "unknown" if not declared or lmw is None or not mws else ("error" if any(m["status"] in ("disabled", "error") or m["error"] for m in mws) else "yes")
         too_old = bool(p.get("minTraefik")) and bool(version) and _version_tuple(version) < _version_tuple(p["minTraefik"])
         out.append({"id": pid, "key": p["key"], "label": p["label"], "summary": p["summary"], "module": p["module"], "version": p["version"], "url": p["url"], "roles": p["roles"],
-                    "companion": p.get("companion"), "global": p.get("global", False), "minTraefik": p.get("minTraefik"), "tooOld": too_old,
+                    "companion": p.get("companion"), "companionState": companions.get(p.get("companion") or "", None), "global": p.get("global", False), "minTraefik": p.get("minTraefik"), "tooOld": too_old,
                     "declared": declared, "declaredVersion": ver if declared else "", "outdated": declared and ver != p["version"], "loaded": loaded, "problem": problem,
                     "middlewares": mws, "snippet": snippet(pid)})
     return {"traefik": {"found": t.get("found", False), "container": t.get("container"), "running": t.get("running", False), "version": version, "editable": bool(t.get("project")),
                         "project": t.get("project"), "live": bool((live or {}).get("available")), "liveMiddlewares": lmw is not None, "entrypoints": entrypoints(flags),
                         "storageMounted": any((m.get("destination") or "") == STORAGE for m in t.get("mounts") or [])},
-            "plugins": out, "globals": glob, "crowdsec": crowdsec_settings(node["id"]), "geoblock": blocked_countries(items, set(glob))}
+            "accessLog": bool(flags.get("accesslog.filepath")), "plugins": out, "globals": glob, "crowdsec": crowdsec_settings(node["id"]), "geoblock": blocked_countries(items, set(glob))}
 
 
 # ------------------------------------------------------------------ écrire la configuration statique (compose du projet Traefik)

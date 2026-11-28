@@ -529,6 +529,31 @@ Traefik télécharge le plugin **depuis GitHub à son démarrage** : il lui faut
 
 **Utiliser** : Traefik → Middlewares → Nouveau → *Plugin Traefik*, puis le formulaire du plugin. Armadok vérifie que Traefik l'a bien chargé (un middleware dont le plugin manque est écarté en silence par Traefik : il apparaît en erreur dans Armadok). Pour CrowdSec et Sablier, *Créer et lancer le projet* prépare le service à côté (même réseau que Traefik ; pour CrowdSec, le journal d'accès monté en lecture seule et une clé de bouncer tirée au hasard dans son `.env`).
 
+**Pas à pas, par plugin** (Traefik → Plugins → *Installer (guide pas à pas)* : chaque étape dit si elle est faite sur ce nœud et propose son bouton)
+
+- **CrowdSec**
+  1. Installer le plugin dans Traefik (Traefik est relancé).
+  2. Créer et lancer le projet `crowdsec` (l'agent ; il faut le journal d'accès de Traefik activé).
+  3. Créer le middleware et *Remplir la clé de l'agent*.
+  4. Le placer sur *tous les sites*.
+  5. Facultatif : confier les bannissements d'Armadok à CrowdSec.
+- **Blocage par pays**
+  1. Vérifier que Traefik est en 3.5 ou plus.
+  2. Installer le plugin.
+  3. Créer le middleware et choisir les pays (bloqués, ou seuls autorisés).
+  4. Le placer sur *tous les sites* ou sur quelques sites.
+- **fail2ban**
+  1. Installer le plugin.
+  2. Créer le middleware (par défaut : 4 erreurs en 10 min ⇒ bannie 3 h).
+  3. Le placer sur *tous les sites* ou sur les sites qui ont une page de connexion.
+- **Sablier**
+  1. Installer le plugin.
+  2. Créer et lancer le projet `sablier`.
+  3. Créer un middleware par application (les noms de ses conteneurs).
+  4. L'ajouter au site de cette application (jamais sur tous les sites).
+
+Quand Traefik n'est pas un projet géré par Armadok, l'étape « installer » affiche à la place les lignes à ajouter sous `command:` (et le volume `plugins-storage`), puis la commande pour relancer Traefik.
+
 **Sur tous les sites** : un middleware peut être placé sur les points d'entrée de Traefik (`--entrypoints.<nom>.http.middlewares`) : il s'applique alors à tous les sites du nœud, interface comprise. Armadok refuse tant que Traefik ne l'a pas chargé, et refuse de le supprimer ou de le renommer tant qu'il y est placé.
 
 **Ce qui s'adapte dans l'interface**

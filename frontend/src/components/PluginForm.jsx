@@ -3,7 +3,7 @@ import { ArrowLeft, KeyRound, Wrench } from 'lucide-react'
 import { api } from '../api.js'
 import { Btn, useUi } from './ui.jsx'
 import SchemaForm from './SchemaForm.jsx'
-import { PluginBadges, PluginIcon, PluginSetup, usePlugins } from './PluginsPanel.jsx'
+import { PluginBadges, PluginGuide, PluginIcon, usePlugins } from './PluginsPanel.jsx'
 import { PLUGIN_UI } from '../traefik/plugins.js'
 
 // Le type « Plugin » d'un middleware : on choisit dans le catalogue (installation guidée puis formulaire), ou « autre plugin » en YAML brut.
@@ -50,9 +50,9 @@ export default function PluginForm({ value, onChange, ctx, rawFields }) {
       <div className="mwhead"><span className="ic"><PluginIcon id={p.id} /></span>
         <div className="grow"><div className="row wrap" style={{ gap: 6 }}><b>{p.label}</b><PluginBadges p={p} /></div><div className="muted small">{p.summary}</div></div>
         <Btn small onClick={() => onChange({})}><ArrowLeft size={14} /> Changer</Btn></div>
-      {showSetup ? <div className="card col" style={{ gap: 8 }}><PluginSetup p={p} st={q.data} onCompanion={(r) => r.lapiKey && setBody({ ...body, crowdsecLapiKey: r.lapiKey, crowdsecLapiHost: r.lapiHost })} />
-        {p.declared && <div><Btn small kind="ghost" onClick={() => setSetup(false)}>Masquer l'installation</Btn></div>}</div>
-        : <div><Btn small kind="ghost" onClick={() => setSetup(true)}>Installation et état du plugin</Btn></div>}
+      {showSetup ? <div className="card col" style={{ gap: 8 }}><PluginGuide inEditor p={p} st={q.data} onCompanion={(r) => r.lapiKey && setBody({ ...body, crowdsecLapiKey: r.lapiKey, crowdsecLapiHost: r.lapiHost })} />
+        {p.declared && <div><Btn small kind="ghost" onClick={() => setSetup(false)}>Masquer le guide</Btn></div>}</div>
+        : <div><Btn small kind="ghost" onClick={() => setSetup(true)}>Guide d'installation et état du plugin</Btn></div>}
       {p.id === 'crowdsec' && !body.crowdsecLapiKey && q.data?.canManage && q.data?.crowdsec?.project && <div><Btn small onClick={fillKey}><KeyRound size={13} /> Remplir la clé de l'agent créé par Armadok</Btn></div>}
       <SchemaForm key={key} fields={ui.fields} value={body} onChange={setBody} ctx={ctx} show={ui.show} />
       {p.global && <div className="muted small">Pour qu'il s'applique à tous les sites du nœud d'un coup : Traefik → Plugins → « tous les sites », une fois enregistré et chargé par Traefik. Sinon, ajoutez-le aux sites voulus comme toute protection.</div>}

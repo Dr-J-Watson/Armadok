@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, CheckCircle2, ExternalLink, Globe, Moon, Puzzle, RefreshCw, ShieldAlert, TriangleAlert } from 'lucide-react'
 import { api } from '../api.js'
 import { useNode } from '../node.jsx'
 import { Badge, Btn, CopyBtn, Empty, Loading, Switch, useUi } from './ui.jsx'
-import { PLUGIN_UI } from '../traefik/plugins.js'
+import { GUIDES, PLUGIN_UI } from '../traefik/plugins.js'
 
 const ICONS = { ShieldAlert, Globe, Ban, Moon }
 export const PluginIcon = ({ id, size = 18 }) => { const I = ICONS[PLUGIN_UI[id]?.icon] || Puzzle; return <I size={size} /> }
@@ -54,13 +55,14 @@ export function JobWatch({ projectId, job, onDone }) {
     </div>)
 }
 
-// Les étapes pour qu'un plugin fonctionne sur ce nœud : version de Traefik, déclaration (automatique ou à copier), service d'accompagnement, chargement.
-export function PluginSetup({ p, st, onChanged, onCompanion }) {
-  const { toast, confirm } = useUi(); const qc = useQueryClient(); const [run, setRun] = useState(null); const [busy, setBusy] = useState('')
+// Le guide d'installation d'un plugin : ses étapes dans l'ordre (voir GUIDES), l'état de chacune sur ce nœud, et le bouton qui la fait quand Armadok peut la faire.
+export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onChanged }) {
+  const { toast, confirm } = useUi(); const qc = useQueryClient(); const [run, setRun] = useState(null); const [busy, setBusy] = useState(''); const nav = useNavigate()
+  const g = GUIDES[p.id] || { steps: [{ id: 'install' }] }
   const manage = st.canManage
   const refresh = () => { qc.invalidateQueries({ queryKey: ['plugins'] }); onChanged?.() }
   const install = async () => {
-    if (!(await confirm({ title: `${p.declared ? 'Mettre à jour' : 'Installer'} ${p.label} ?`, message: `Armadok ajoute le plugin (${p.module} ${p.version}) à la configuration de démarrage de Traefik, dans le compose de son projet (l'ancienne version reste dans l'historique), puis relance Traefik : tous les sites, et peut-être cette interface, sont coupés quelques secondes. Traefik télécharge le plugin depuis GitHub au démarrage.`, confirmLabel: 'Installer et relancer Traefik' }))) return
+    if (!(await confirm({ title: `${p.declared ? 'Mettre à jour' : 'Installer'} ${p.label} ?`, message: `Armadok ajoute ${p.module} ${p.version} à la configuration de démarrage de Traefik (l'ancienne version du fichier reste dans l'historique), puis relance Traefik. Tous les sites sont coupés quelques secondes, et peut-être cette interface.`, confirmLabel: 'Installer et relancer Traefik' }))) return
     setBusy('install')
     try { const r = await api.post(`/plugins/${p.id}/install`); if (r.job) setRun({ ...r, what: 'install' }); else refresh() } catch (e) { toast(e.message, 'err') } finally { setBusy('') }
   }
@@ -68,43 +70,94 @@ export function PluginSetup({ p, st, onChanged, onCompanion }) {
     setBusy('companion')
     try { const r = await api.post('/plugins/companion', { kind: p.companion }); setRun({ ...r, what: 'companion' }); onCompanion?.(r); toast(`Projet « ${p.companion} » créé : lancement…`) } catch (e) { toast(e.message, 'err') } finally { setBusy('') }
   }
+  const cs = p.companionState
+  const anyGlobal = p.middlewares.some((m) => m.global)
+  const steps = g.steps.filter((x) => x.id !== 'version' || p.minTraefik)
+  const statusOf = (x) => {
+    switch (x.id) {
+      case 'version': return p.tooOld ? 'blocked' : st.traefik.version ? 'done' : 'todo'
+      case 'install': return p.tooOld ? 'blocked' : p.declared && !p.outdated ? 'done' : 'todo'
+      case 'companion': return cs?.running ? 'done' : x.needAccessLog && !st.accessLog ? 'blocked' : 'todo'
+      case 'middleware': return p.loaded === 'error' ? 'blocked' : p.middlewares.length ? 'done' : 'todo'
+      case 'global': return anyGlobal ? 'done' : 'todo'
+      case 'where': return anyGlobal ? 'done' : 'info'
+      case 'sites': return 'info'
+      case 'bans': return st.crowdsec?.bans ? 'done' : 'optional'
+      default: return 'info'
+    }
+  }
+  const body = (x) => {
+    switch (x.id) {
+      case 'version': return <div>Ce plugin demande <b>Traefik {p.minTraefik}</b> ou plus récent. Ce nœud : <b>{st.traefik.version || 'version inconnue'}</b>.{p.tooOld && <> Changez l'image de Traefik dans son compose (par exemple <span className="mono">traefik:v3.7</span>), puis relancez-le.</>}</div>
+      case 'install':
+        if (p.declared && !p.outdated) return <div className="muted">Fait : {p.module} {p.declaredVersion} est déclaré dans Traefik.</div>
+        if (!manage) return <div className="muted">Il faut le droit « Gérer les plugins Traefik » : demandez à un administrateur du nœud.</div>
+        if (st.traefik.editable) return <div className="col" style={{ gap: 6 }}>
+          <div>Un plugin s'ajoute à la configuration de <b>démarrage</b> de Traefik. Votre Traefik est le projet <span className="mono">{st.traefik.project?.dir}</span> : Armadok écrit lui-même les lignes dans <span className="mono">{st.traefik.project?.file}</span>, crée le dossier <span className="mono">plugins-storage</span> (où Traefik range ce qu'il télécharge) et relance Traefik. Au démarrage, Traefik télécharge le plugin depuis GitHub : il lui faut un accès à Internet.</div>
+          <div><Btn kind="primary" busy={busy === 'install'} disabled={!!run || p.tooOld} onClick={install}>{p.declared ? `Mettre à jour vers ${p.version}` : 'Installer et relancer Traefik'}</Btn></div></div>
+        return <ManualInstall p={p} st={st} />
+      case 'companion':
+        if (cs?.running) return <div className="muted">Fait : le conteneur « {cs.container} » tourne.</div>
+        if (x.needAccessLog && !st.accessLog) return <div>L'agent lit le journal d'accès de Traefik, qui n'est pas activé sur ce nœud. Activez-le d'abord (Aide : « Adresses IP : le journal d'accès de Traefik »), puis revenez ici.</div>
+        if (cs?.exists) return <div>Le conteneur « {cs.container} » existe mais il est arrêté : démarrez-le (Projets → {p.companion} → Up).</div>
+        return <div className="col" style={{ gap: 6 }}><div>{x.text}</div>
+          {manage && st.docker ? <div><Btn busy={busy === 'companion'} disabled={!!run} onClick={companion}>Créer et lancer le projet « {p.companion} »</Btn></div>
+            : <div className="muted small">{!st.docker ? 'Ce nœud ne gère pas Docker depuis Armadok : créez ce conteneur à la main, sur le même réseau que Traefik.' : 'Il faut les droits « Gérer les plugins Traefik » et « Importer des projets ».'}</div>}</div>
+      case 'middleware':
+        if (p.loaded === 'error') return <div className="col" style={{ gap: 4 }}><div>Traefik n'utilise pas ce middleware : {p.problem || 'erreur inconnue'}</div><div className="muted small">Le plus souvent : Traefik n'a pas pu télécharger le plugin (pas d'accès à GitHub) ou il n'a pas été relancé après l'installation. Regardez son journal (Docker → traefik → Logs).</div></div>
+        return <div className="col" style={{ gap: 6 }}><div>{x.text}</div>
+          {p.middlewares.length > 0 && <div className="muted small">Déjà créé : {p.middlewares.map((m) => m.name).join(', ')}{p.loaded === 'yes' ? ' · chargé par Traefik' : ''}.</div>}
+          {inEditor ? <div className="muted small">C'est ce que vous faites ici, juste en dessous.</div>
+            : p.declared && onNewMiddleware ? <div><Btn small onClick={() => onNewMiddleware(p)}>{p.middlewares.length ? 'Créer un autre middleware' : 'Créer le middleware'}</Btn></div>
+              : !p.declared ? <div className="muted small">Possible une fois le plugin installé (étape 1).</div> : null}</div>
+      case 'global': case 'where':
+        return <div className="col" style={{ gap: 4 }}><div>{x.text}</div>{!inEditor && p.middlewares.length > 0 && <div className="muted small">L'interrupteur « tous les sites » est dans la liste des middlewares, au-dessus.</div>}
+          {!st.traefik.editable && <div className="muted small">« Tous les sites » modifie la configuration de démarrage de Traefik : sans projet Traefik géré par Armadok, ajoutez à sa commande <span className="mono">--entrypoints.websecure.http.middlewares=NOM@file</span> (et pareil pour chaque point d'entrée).</div>}</div>
+      case 'bans':
+        return <div className="col" style={{ gap: 6 }}><div>{x.text}</div>{!inEditor && <CrowdsecBansSwitch st={st} p={p} />}</div>
+      default: return <div>{x.text}</div>
+    }
+  }
+  const ICON = { done: <CheckCircle2 size={16} style={{ color: 'var(--ok)' }} />, blocked: <TriangleAlert size={16} style={{ color: 'var(--err)' }} /> }
+  const TITLE = { install: 'Installer le plugin dans Traefik', version: 'Vérifier la version de Traefik' }
   return (
-    <div className="col" style={{ gap: 10 }}>
-      {p.tooOld && <div className="banner err" style={{ margin: 0 }}><TriangleAlert size={16} /><span>Ce plugin demande Traefik {p.minTraefik} ou plus récent ; ce nœud a Traefik {st.traefik.version}. Mettez Traefik à jour d'abord.</span></div>}
-      {!st.traefik.found && <div className="banner warn" style={{ margin: 0 }}>Conteneur Traefik introuvable sur ce nœud : les lignes ci-dessous sont à ajouter à sa configuration de démarrage, à la main.</div>}
-      <div className="col" style={{ gap: 6 }}>
-        <div className="row" style={{ gap: 8 }}><b className="grow">1. Déclarer le plugin dans Traefik</b>{p.declared && !p.outdated && <Badge kind="ok"><CheckCircle2 size={12} /> fait ({p.declaredVersion})</Badge>}</div>
-        {(!p.declared || p.outdated) && (st.traefik.editable && manage
-          ? <div className="row wrap" style={{ gap: 8 }}><Btn kind="primary" busy={busy === 'install'} disabled={!!run || p.tooOld} onClick={install}>{p.declared ? `Mettre à jour vers ${p.version}` : 'Installer et relancer Traefik'}</Btn>
-            <span className="muted small">Traefik est le projet <span className="mono">{st.traefik.project?.dir}</span> : Armadok écrit les lignes lui-même.</span></div>
-          : <ManualSnippet p={p} st={st} />)}
-      </div>
-      {p.companion && <div className="col" style={{ gap: 6 }}>
-        <b>2. {p.companion === 'crowdsec' ? 'L\'agent CrowdSec' : 'Le service Sablier'}</b>
-        <div className="muted small">{p.companion === 'crowdsec' ? 'Un conteneur qui lit le journal d\'accès de Traefik, détecte les attaques et tient la liste des adresses bloquées (la vôtre et celle de la communauté).' : 'Un conteneur qui arrête et redémarre les services en veille (il pilote Docker).'}</div>
-        {manage && st.docker ? <div><Btn busy={busy === 'companion'} disabled={!!run} onClick={companion}>Créer et lancer le projet « {p.companion} »</Btn> <span className="muted small">Déjà fait ? Rien à refaire : le projet existe dans vos projets.</span></div>
-          : <div className="muted small">Créez-le à la main {p.companion === 'crowdsec' ? '(image crowdsecurity/crowdsec, journal d\'accès de Traefik monté, sur le réseau de Traefik)' : '(image sablierapp/sablier, socket Docker, sur le réseau de Traefik)'}.</div>}
-      </div>}
+    <div className="col" style={{ gap: 12 }}>
+      {g.intro && <div className="muted">{g.intro}</div>}
+      {!st.traefik.found && <div className="banner warn" style={{ margin: 0 }}>Conteneur Traefik introuvable sur ce nœud (nom attendu : « {st.traefik.container} ») : Armadok ne peut rien faire à sa place, suivez les étapes à la main.</div>}
+      <ol className="col" style={{ gap: 12, listStyle: 'none', padding: 0, margin: 0 }}>
+        {steps.map((x, i) => { const stt = statusOf(x); return (
+          <li key={x.id} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+            <span style={{ flex: 'none', width: 22, height: 22, borderRadius: 11, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700, background: stt === 'done' ? 'transparent' : 'var(--bg2, rgba(127,127,127,.15))' }}>{ICON[stt] || i + 1}</span>
+            <div className="col grow" style={{ gap: 4 }}>
+              <div className="row wrap" style={{ gap: 6 }}><b>{x.title || TITLE[x.id]}</b>{stt === 'done' && <Badge kind="ok">fait</Badge>}{stt === 'blocked' && <Badge kind="err">bloqué</Badge>}{stt === 'optional' && <Badge>facultatif</Badge>}</div>
+              <div className="small">{body(x)}</div>
+            </div>
+          </li>) })}
+      </ol>
       {run && <JobWatch projectId={run.projectId} job={run.job} onDone={(c) => { if (c === 0) toast(run.what === 'install' ? 'Traefik relancé' : 'Service lancé'); setRun(null); refresh() }} />}
-      {p.declared && <div className="col" style={{ gap: 6 }}>
-        <b>{p.companion ? '3' : '2'}. Le middleware</b>
-        {p.middlewares.length === 0 ? <div className="muted small">Aucun middleware n'utilise encore ce plugin sur ce nœud.</div>
-          : p.loaded === 'error' ? <div className="banner err" style={{ margin: 0 }}><TriangleAlert size={16} /><span>Traefik refuse ce plugin ou son réglage : {p.problem || 'erreur inconnue'}. Vérifiez qu'il a pu le télécharger (accès à GitHub) et relancez-le.</span></div>
-            : p.loaded === 'yes' ? <div className="small" style={{ color: 'var(--ok)' }}><CheckCircle2 size={13} style={{ verticalAlign: -2 }} /> Traefik a chargé le plugin.</div>
-              : <div className="muted small">{st.traefik.liveMiddlewares ? 'Pas encore vérifié.' : 'Impossible de vérifier le chargement : l\'API de Traefik n\'est pas lue sur ce nœud (réglage « API Traefik »).'}</div>}
-      </div>}
+      {g.after && <div className="muted small">{g.after}</div>}
+      {g.help && <div><Btn small kind="ghost" onClick={() => nav(`/help?q=${encodeURIComponent(g.help)}`)}>Ce guide dans l'aide</Btn></div>}
     </div>)
 }
 
-function ManualSnippet({ p, st }) {
-  const cmd = p.snippet.command.join('\n')
+const Code = ({ text }) => <div className="row" style={{ gap: 6, alignItems: 'flex-start' }}><pre className="rule-preview mono small grow" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{text}</pre><CopyBtn text={text} /></div>
+
+// Installation à la main, quand Armadok ne peut pas écrire la configuration de démarrage de Traefik.
+function ManualInstall({ p, st }) {
+  const cmd = p.snippet.command.map((l) => `      - "${l}"`).join('\n')
   return (
-    <div className="col" style={{ gap: 6 }}>
-      <div className="muted small">{!st.canManage ? 'Il faut le droit « Gérer les plugins Traefik » pour l\'installer.' : st.traefik.found ? 'Le Traefik de ce nœud n\'est pas un projet dans vos racines de projets (ou sa commande n\'est pas une liste) : ajoutez ces lignes à sa configuration de démarrage, puis relancez-le.' : 'Ajoutez ces lignes à la configuration de démarrage de Traefik, puis relancez-le.'}</div>
-      <div className="row" style={{ gap: 6, alignItems: 'flex-start' }}><pre className="rule-preview mono small grow" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{cmd}</pre><CopyBtn text={cmd} /></div>
-      <details className="small"><summary className="muted" style={{ cursor: 'pointer' }}>En fichier de configuration (traefik.yml) plutôt qu'en arguments</summary>
-        <div className="row" style={{ gap: 6, alignItems: 'flex-start', marginTop: 6 }}><pre className="rule-preview mono small grow" style={{ margin: 0 }}>{p.snippet.yaml}</pre><CopyBtn text={p.snippet.yaml} /></div></details>
-      {!st.traefik.storageMounted && <div className="muted small">Si Traefik ne tourne pas en root, donnez-lui un dossier où ranger les plugins téléchargés : volume <span className="mono">{p.snippet.volume}</span>.</div>}
+    <div className="col" style={{ gap: 8 }}>
+      <div>{st.traefik.found ? 'Votre Traefik n\'est pas un projet dans les racines de projets d\'Armadok (ou sa commande n\'est pas une liste) : Armadok ne peut pas modifier sa configuration de démarrage. À faire à la main :' : 'À faire à la main :'}</div>
+      <div><b>1.</b> Ouvrez le <span className="mono">docker-compose.yml</span> de Traefik. Sous <span className="mono">command:</span>, ajoutez ces lignes :</div>
+      <Code text={cmd} />
+      <div><b>2.</b> Si Traefik ne tourne pas en root (une ligne <span className="mono">user:</span> dans son service), donnez-lui un dossier où ranger les plugins téléchargés : sous <span className="mono">volumes:</span>, ajoutez</div>
+      <Code text={`      - "${p.snippet.volume}"`} />
+      <div>puis créez le dossier <span className="mono">plugins-storage</span> à côté du compose, appartenant à cet utilisateur.</div>
+      <div><b>3.</b> Relancez Traefik, dans le dossier de son compose :</div>
+      <Code text="docker compose up -d traefik" />
+      <div><b>4.</b> Revenez ici : l'étape passe à « fait ». Traefik doit avoir accès à Internet (GitHub) pour télécharger le plugin.</div>
+      <details className="small"><summary className="muted" style={{ cursor: 'pointer' }}>Traefik configuré par un fichier traefik.yml plutôt que par des arguments</summary>
+        <div className="col" style={{ gap: 6, marginTop: 6 }}><div>Ajoutez ce bloc à <span className="mono">traefik.yml</span> (fusionnez avec un bloc <span className="mono">experimental:</span> existant), puis relancez Traefik :</div><Code text={p.snippet.yaml} /></div></details>
     </div>)
 }
 
@@ -136,7 +189,7 @@ export default function PluginsTab({ onNewMiddleware }) {
   }
   return (
     <div className="col">
-      <div className="muted">Des fonctions en plus pour Traefik, choisies et testées : versions fixées, installation guidée. Un plugin s'exécute dans Traefik et voit tout le trafic : seuls ceux de cette liste passent par l'installation guidée.</div>
+      <div className="muted">Des fonctions en plus pour Traefik, choisies et essayées (versions fixées). Pour chacune, « Installer (guide pas à pas) » montre les étapes dans l'ordre, ce qui est déjà fait sur ce nœud, et fait à votre place ce qu'Armadok peut faire. Un plugin tourne dans Traefik et voit tout le trafic : seuls ceux de cette liste ont un guide.</div>
       {!st.traefik.live && <div className="banner info" style={{ margin: 0 }}>L'API de Traefik n'est pas lue sur ce nœud : Armadok ne peut pas vérifier qu'un plugin est bien chargé (réglage « API Traefik » du nœud).</div>}
       {run && <div className="card"><JobWatch projectId={run.projectId} job={run.job} onDone={(c) => { if (c === 0) toast('Traefik relancé'); setRun(null); refresh() }} /></div>}
       {st.plugins.map((p) => (
@@ -146,15 +199,14 @@ export default function PluginsTab({ onNewMiddleware }) {
             <div className="grow"><div className="row wrap" style={{ gap: 6 }}><b>{p.label}</b><PluginBadges p={p} /></div><div className="muted small">{p.summary}</div></div>
             <a className="btn small ghost" href={p.url} target="_blank" rel="noreferrer" title="Documentation du plugin"><ExternalLink size={13} /></a>
             {p.declared && onNewMiddleware && <Btn small onClick={() => onNewMiddleware(p)}>Nouveau middleware</Btn>}
-            <Btn small kind={open === p.id ? 'primary' : ''} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.declared ? 'Réglages' : 'Installer…'}</Btn>
+            <Btn small kind={open === p.id ? 'primary' : ''} onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? 'Fermer le guide' : p.declared ? 'Guide et état' : 'Installer (guide pas à pas)'}</Btn>
           </div>
           {p.middlewares.length > 0 && <table className="t small"><tbody>{p.middlewares.map((m) => (
             <tr key={m.name}><td><b className="mono">{m.name}</b>{m.error && <div className="small" style={{ color: 'var(--err)' }}>{m.error}</div>}</td><td className="muted">{m.file}</td>
               <td>{m.status === 'enabled' ? <Badge kind="ok">actif</Badge> : m.status === 'unknown' ? <Badge>non vérifié</Badge> : <Badge kind="err">{m.status}</Badge>}</td>
               <td className="actions">{p.global && <label className="row" style={{ gap: 6 }} title="Appliquer à tous les sites du nœud (points d'entrée de Traefik)"><span className="small muted">tous les sites</span><Switch value={m.global} busy={busy === m.name} disabled={!st.canManage || !st.traefik.editable} onChange={(v) => setGlobal(m, v)} /></label>}</td></tr>))}</tbody></table>}
-          {p.id === 'crowdsec' && p.declared && <CrowdsecBansSwitch st={st} p={p} />}
           {open === p.id && <div className="col" style={{ gap: 10, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-            <PluginSetup p={p} st={st} />
+            <PluginGuide p={p} st={st} onNewMiddleware={onNewMiddleware} />
             {p.declared && st.canManage && st.traefik.editable && <div><Btn small kind="ghost" disabled={p.middlewares.length > 0} title={p.middlewares.length ? 'Supprimez d\'abord ses middlewares' : ''} onClick={() => uninstall(p)}>Désinstaller</Btn></div>}
           </div>}
         </div>))}

@@ -79,3 +79,51 @@ export const PLUGIN_UI = {
 }
 
 export const pluginByKey = (key, plugins) => (plugins || []).find((p) => p.key === key)
+
+// Guide d'installation de chaque plugin : les étapes dans l'ordre, ce que fait chacune, et ce qui suit. L'état de chaque étape est calculé dans PluginGuide.
+// Étapes connues : version (Traefik trop ancien), install, companion, middleware, global, sites, bans.
+export const GUIDES = {
+  crowdsec: {
+    help: 'Installer CrowdSec',
+    intro: 'CrowdSec, c\'est deux morceaux : un AGENT (un conteneur qui lit le journal d\'accès de Traefik, repère les attaques et tient la liste des adresses à bloquer, la vôtre et celle de la communauté) et le PLUGIN dans Traefik (le « bouncer »), qui demande à l\'agent si un visiteur est bloqué.',
+    steps: [
+      { id: 'install' },
+      { id: 'companion', title: 'Lancer l\'agent CrowdSec', text: 'Armadok crée un projet « crowdsec » à côté de Traefik : son docker-compose.yml, la lecture du journal d\'accès de Traefik (en lecture seule) et une clé secrète tirée au hasard (dans son .env) pour que le plugin puisse lui parler. Puis il le lance. Le premier démarrage prend une à deux minutes : l\'agent télécharge ses règles.', needAccessLog: true },
+      { id: 'middleware', title: 'Créer le middleware CrowdSec', text: 'C\'est lui qui relie Traefik à l\'agent. Dans le formulaire, « Remplir la clé de l\'agent » met la bonne clé. Gardez les réglages de départ : si l\'agent tombe en panne, vos sites restent joignables au lieu de répondre 403 à tout le monde.' },
+      { id: 'global', title: 'Le placer sur tous les sites', text: 'Activez « tous les sites » sur ce middleware (dans la liste du plugin). Armadok vérifie d\'abord que Traefik l\'a bien chargé, puis relance Traefik. Dès lors, tout visiteur bloqué par CrowdSec reçoit un 403, sur tous les sites du nœud.' },
+      { id: 'bans', title: 'Facultatif : confier les bannissements d\'Armadok à CrowdSec', text: 'Les adresses que vous bannissez dans Armadok (à la main ou par l\'automod) deviennent des décisions de l\'agent. La liste des bannies, les durées et la limite restent les mêmes ; le fichier zz-webui-bans.yml disparaît.', optional: true },
+    ],
+  },
+  geoblock: {
+    help: 'Installer le blocage par pays',
+    intro: 'Bloque des pays entiers (ou n\'autorise que certains pays). La base qui donne le pays d\'une adresse est dans le plugin : aucune adresse de visiteur n\'est envoyée à un service extérieur.',
+    steps: [
+      { id: 'version' },
+      { id: 'install' },
+      { id: 'middleware', title: 'Créer le middleware et choisir les pays', text: 'Deux façons : bloquer une liste de pays (« Pays bloqués », codes à deux lettres : RU, CN…) en laissant passer les autres, ou ne laisser passer QUE certains pays (désactivez « Autoriser les pays non listés » et remplissez « Pays autorisés »). Le réseau local reste toujours autorisé.' },
+      { id: 'where', title: 'Choisir où il s\'applique', text: 'Sur tous les sites : activez « tous les sites » sur le middleware. Sur quelques sites seulement : ajoutez-le à ces sites (Sites → le site → protections), comme toute autre protection.' },
+    ],
+    after: 'Ensuite, depuis la carte des visiteurs (Surveillance → Adresses IP → un point → « Ce pays »), un bouton bloque ou débloque ce pays d\'un clic.',
+  },
+  fail2ban: {
+    help: 'Installer fail2ban',
+    intro: 'Bannit pour un temps une adresse qui accumule les erreurs (mauvais mots de passe, pages qui n\'existent pas…). Tout se passe dans Traefik : rien d\'autre à installer.',
+    steps: [
+      { id: 'install' },
+      { id: 'middleware', title: 'Créer le middleware et régler le seuil', text: 'Réglage de départ : 4 réponses en erreur (codes 400 à 499) en 10 minutes ⇒ adresse bannie 3 heures. Ajoutez vos propres adresses dans la liste blanche pour ne jamais vous bannir vous-même.' },
+      { id: 'where', title: 'Choisir où il s\'applique', text: 'Sur tous les sites : activez « tous les sites » sur le middleware. Sur quelques sites seulement (par exemple ceux qui ont une page de connexion) : ajoutez-le à ces sites (Sites → le site → protections).' },
+    ],
+    after: 'Les bannissements de fail2ban restent dans Traefik : ils n\'apparaissent pas dans l\'onglet Bannies d\'Armadok et s\'effacent quand Traefik redémarre. L\'automod d\'Armadok fait un travail proche : en général on garde l\'un ou l\'autre.',
+  },
+  sablier: {
+    help: 'Installer Sablier',
+    intro: 'Met en veille les applications peu utilisées : leurs conteneurs sont arrêtés après un temps sans visite, et redémarrés à la première visite (le visiteur voit une page d\'attente quelques secondes). Deux morceaux : le SERVICE Sablier (un conteneur qui arrête et démarre les autres) et le PLUGIN dans Traefik.',
+    steps: [
+      { id: 'install' },
+      { id: 'companion', title: 'Lancer le service Sablier', text: 'Armadok crée un projet « sablier » à côté de Traefik, sur le même réseau, et le lance. Il a besoin du socket Docker : c\'est lui qui arrête et redémarre vos conteneurs.' },
+      { id: 'middleware', title: 'Créer un middleware par application', text: 'Dans « Conteneurs à mettre en veille », mettez les noms des conteneurs de l\'application (séparés par des virgules, par exemple blog-web,blog-db), puis la durée sans visite avant la mise en veille. Ne mettez jamais en veille Traefik, Armadok, CrowdSec ni Sablier lui-même.' },
+      { id: 'sites', title: 'L\'ajouter au site de l\'application', text: 'Sites → le site de l\'application → protections : ajoutez ce middleware. Pas sur tous les sites : chaque application a le sien.' },
+    ],
+    after: 'Dans Docker et Projets, ces conteneurs apparaissent « en veille » (et non « arrêtés ») et ne déclenchent pas d\'alerte.',
+  },
+}
