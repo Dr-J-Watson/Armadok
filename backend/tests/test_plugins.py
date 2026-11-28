@@ -261,3 +261,17 @@ def test_absent_middleware_means_plugin_not_loaded(root, monkeypatch):
     geo = next(p for p in tp.state(row, store_for(row), live={"available": True, "version": "3.4.0", "middlewares": {}})["plugins"] if p["id"] == "geoblock")
     assert geo["tooOld"]                                                                  # le blocage par pays demande Traefik 3.5
     client.delete("/api/traefik/item?proto=http&kind=middlewares&name=f2b-test", headers=h)
+
+
+def test_global_middleware_shows_as_used_and_cannot_be_paused(root):
+    h, nid = root
+    client.put("/api/traefik/item", headers=h, json={"proto": "http", "kind": "middlewares", "name": "banip-test", "spec": {"plugin": {"bouncer": {"enabled": True}}}})
+    tp.set_setting(nid, "globals", ["banip-test"])
+    ov = client.get("/api/traefik/overview", headers=h).json()
+    it = next(i for i in ov["items"] if i["id"] == "http/middlewares/banip-test")
+    assert it.get("global") is True
+    assert not any(i.get("item") == "http/middlewares/banip-test" and "jamais utilisé" in i["message"] for i in ov["issues"])
+    r = client.post("/api/traefik/toggle", headers=h, json={"ids": ["http/middlewares/banip-test"], "enable": False})
+    assert r.status_code == 409 and "tous les sites" in r.json()["detail"]
+    tp.set_setting(nid, "globals", [])
+    client.delete("/api/traefik/item?proto=http&kind=middlewares&name=banip-test", headers=h)

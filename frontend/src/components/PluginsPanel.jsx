@@ -146,7 +146,7 @@ export function PluginGuide({ p, st, onNewMiddleware, inEditor, onCompanion, onC
               : !p.declared ? <div className="muted small">Possible une fois le plugin installé (étape 1).</div> : null}</div>
       case 'global': case 'where': {
         if (!p.middlewares.length) return <div className="col" style={{ gap: 4 }}><div>{x.text}</div><div className="muted small">Créez d'abord le middleware (étape précédente).</div></div>
-        return <div className="col" style={{ gap: 8 }}><div>{x.text}</div>
+        return <div className="col" style={{ gap: 8 }}><div>{p.middlewares.some((m) => m.global) ? (x.doneText || 'C\'est fait : le middleware s\'applique à tous les sites du nœud.') : x.text}</div>
           {p.middlewares.map((m) => <div key={m.name} className="row wrap" style={{ gap: 8 }}>
             {m.global ? <><Badge kind="ok"><CheckCircle2 size={12} /> « {m.name} » protège tous les sites</Badge>{manage && st.traefik.editable && <Btn small kind="ghost" busy={busy === m.name} disabled={!!run} onClick={() => doGlobal(m, false, { confirm, toast, setBusy, onJob: (r) => setRun({ ...r, what: 'global' }), refresh })}>Retirer</Btn>}</>
               : manage && st.traefik.editable ? <Btn small kind="primary" busy={busy === m.name} disabled={!!run} onClick={() => doGlobal(m, true, { confirm, toast, setBusy, onJob: (r) => setRun({ ...r, what: 'global' }), refresh })}>Protéger tous les sites avec « {m.name} »</Btn>

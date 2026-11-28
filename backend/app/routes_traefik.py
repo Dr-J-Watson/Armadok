@@ -82,6 +82,12 @@ def overview(ctx: NodeCtx = Depends(node_traefik)):
         issues = [i for i in lint(all_items, {}, _known_entrypoints(ctx, all_items), resolvers) if i["item"] in ids and i["level"] != "info"]
         for i in issues:
             i["file"] = None
+    glob = _globals(ctx)   # middlewares placés sur les points d'entrée : utilisés par TOUS les sites, même si aucun site ne les cite
+    if glob:
+        issues = [i for i in issues if not (i.get("level") == "info" and (i.get("item") or "").startswith("http/middlewares/") and i["item"].split("/", 2)[2] in glob)]
+        for i in items:
+            if i["proto"] == "http" and i["kind"] == "middlewares" and i["name"] in glob:
+                i["global"] = True
     return {"items": items, "files": store.list_files() if fv else [], "dirs": store.list_dirs() if fv else [], "fileErrors": errors if fv else {}, "issues": issues}
 
 

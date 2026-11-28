@@ -22,6 +22,12 @@ def _run(ctx: NodeCtx, ids: list[str], files: list[str], enable: bool, tag: str 
             ctx.need(capmod.prefix_of(it["proto"], it["kind"]) + ".toggle")
     if files:
         ctx.need("files.toggle")
+    if not enable:   # un middleware placé sur tous les sites ne se coupe pas : tous les sites tomberaient avec lui
+        from .traefik_plugins import protected_globals
+        glob = protected_globals(ctx.id)
+        hit = sorted({it["name"] for it in items0 if it["proto"] == "http" and it["kind"] == "middlewares" and it["name"] in glob and (it["id"] in ids or it["file"] in files)})
+        if hit:
+            raise HTTPException(409, f"« {', '.join(hit)} » protège tous les sites (points d'entrée de Traefik) : le désactiver les couperait tous. Retirez-le d'abord de « tous les sites » (Traefik → Plugins).")
     if scoped:
         if files:
             raise HTTPException(403, "Droits insuffisants")

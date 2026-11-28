@@ -125,7 +125,7 @@ export default function Traefik() {
                       <td><div className="row">{lv && <span className={'dot ' + (lv.status === 'enabled' ? 'ok' : 'err')} title={lv.error || lv.status} />}<b>{it.name}</b>{it.proto === 'tls' && <Badge>{it.kind}</Badge>}{it.disabled && <Badge kind="warn" className="badge-off"><Pause size={10} />{it.pausedBy ? 'en pause' : 'désactivé'}</Badge>}</div></td>
                       <td style={{ maxWidth: 520 }}>{summary(it)}</td>
                       <td className="muted small">{it.file}</td>
-                      <td>{it.kind === 'routers' || it.disabled ? '' : it.usedBy?.length ? <Badge kind="ok">{it.usedBy.length}×</Badge> : <Badge kind="warn">0</Badge>}</td>
+                      <td>{it.kind === 'routers' || it.disabled ? '' : it.global ? <Badge kind="ok" title="Placé sur les points d'entrée de Traefik : tous les sites">tous</Badge> : it.usedBy?.length ? <Badge kind="ok">{it.usedBy.length}×</Badge> : <Badge kind="warn">0</Badge>}</td>
                       <td className="actions" onClick={(e) => e.stopPropagation()}>
                         {!it.disabled && can(fam + '.create') && <Btn kind="ghost" small icon title="Dupliquer" onClick={() => dup(it)}><Copy size={14} /></Btn>}
                         {!it.disabled && can(fam + '.edit') && <Btn kind="ghost" small icon title="Modifier" onClick={() => setEdit({ item: it })}><Pencil size={14} /></Btn>}

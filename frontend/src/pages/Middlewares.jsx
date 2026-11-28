@@ -64,11 +64,11 @@ export default function Middlewares() {
                         <span className="muted small"><b>{techName(m.type)}</b> · {humanOf(m.type)[0]}</span>
                       </div>
                       {m.disabled && <Badge kind="warn" className="badge-off"><Pause size={10} /> désactivé</Badge>}
-                      <Switch value={!m.disabled} busy={busy} title={m.disabled ? 'Réactiver' : 'Désactiver : le retire de tous les sites qui l\'utilisent, réversible'} onChange={(on) => toggle({ ids: [m.id], enable: on, label: `« ${m.name} »` })} />
+                      <Switch value={!m.disabled} busy={busy} disabled={m.global && !m.disabled} title={m.global ? 'Protège tous les sites : retirez-le d\'abord de « tous les sites » (Traefik → Plugins) pour pouvoir le désactiver' : m.disabled ? 'Réactiver' : 'Désactiver : le retire de tous les sites qui l\'utilisent, réversible'} onChange={(on) => toggle({ ids: [m.id], enable: on, label: `« ${m.name} »` })} />
                     </div>
                     <div className="row wrap small" style={{ gap: 5 }} title="Les routeurs et groupes qui utilisent ce middleware">
                       <span className="muted">Utilisé par</span>
-                      {m.disabled ? <span className="muted">—</span> : sites.length === 0 ? <Badge kind="warn">personne</Badge>
+                      {m.disabled ? <span className="muted">—</span> : m.global ? <>{<Badge kind="ok" title="Placé sur les points d'entrée de Traefik : il s'applique à tous les sites du nœud">tous les sites</Badge>}{sites.slice(0, 3).map((n) => <Badge key={n} kind="accent">{n}</Badge>)}</> : sites.length === 0 ? <Badge kind="warn">personne</Badge>
                         : <>{sites.slice(0, 4).map((n) => <Badge key={n} kind="accent">{n}</Badge>)}{sites.length > 4 && <Badge>+{sites.length - 4}</Badge>}</>}
                     </div>
                     <div className="row mw-actions" onClick={(e) => e.stopPropagation()}>

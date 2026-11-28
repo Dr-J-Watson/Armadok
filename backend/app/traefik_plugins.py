@@ -339,7 +339,13 @@ def set_global(ctx, name: str, on: bool, force: bool = False) -> dict:
             changes[key] = ",".join(nxt) if nxt else None
     if not changes:
         return {"changed": False}
-    return apply_static(ctx, changes, None, f"middleware {name} {'placé sur' if on else 'retiré de'} tous les sites ({', '.join(eps)})")
+    r = apply_static(ctx, changes, None, f"middleware {name} {'placé sur' if on else 'retiré de'} tous les sites ({', '.join(eps)})")
+    after = {**flags, **{k: v for k, v in changes.items() if v is not None}}
+    for k, v in changes.items():
+        if v is None:
+            after.pop(k, None)
+    set_setting(ctx.id, "globals", sorted(global_middlewares(after)))   # tout de suite : protège ce middleware sans attendre la prochaine lecture
+    return r
 
 
 def protected_globals(node_id: str) -> set[str]:
