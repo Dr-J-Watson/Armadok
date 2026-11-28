@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, ArrowRight, Copy, FileCode2, Pause, Pencil, Plus, Power, Route, Server, ShieldCheck, Trash2, Layers, Lock } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, Copy, FileCode2, Pause, Pencil, Plus, Power, Puzzle, Route, Server, ShieldCheck, Trash2, Layers, Lock } from 'lucide-react'
 import { api, qs } from '../api.js'
 import { Badge, Btn, Empty, Loading, Modal, SearchBox, Seg, Switch, Tabs, useUi, Field } from '../components/ui.jsx'
 import { useToggler } from '../components/Toggle.jsx'
@@ -21,6 +21,9 @@ import Certs from './Certs.jsx'
 import { useFeatures } from '../lib/features.js'
 import { useAuth } from '../auth.jsx'
 import { useNode } from '../node.jsx'
+import PluginsTab from '../components/PluginsPanel.jsx'
+import PluginForm from '../components/PluginForm.jsx'
+import { PLUGIN_UI } from '../traefik/plugins.js'
 const FAMILY = { routers: 'sites', services: 'services', middlewares: 'middlewares', serversTransports: 'transports', options: 'tls', stores: 'tls', tls: 'tls' }   // famille de droits d'un onglet / d'un type d'élément
 
 export function useOverview(enabled = true) {
@@ -32,7 +35,7 @@ export function useMeta() { return useQuery({ queryKey: ['meta'], queryFn: () =>
 const TABS = [
   { id: 'routers', label: 'Routeurs', hint: 'Un routeur décide quelles requêtes il prend en charge (selon l\'adresse du site, le chemin…) et vers quel service les envoyer.', icon: <Route size={15} /> }, { id: 'services', label: 'Services', hint: 'Un service est la destination : l\'application (adresse:port) qui répond réellement. Il peut répartir la charge sur plusieurs serveurs.', icon: <Server size={15} /> },
   { id: 'middlewares', label: 'Middlewares', hint: 'Une protection ou une transformation placée entre le routeur et le service : mot de passe, liste d\'IP, en-têtes de sécurité, redirection…', icon: <Layers size={15} /> }, { id: 'serversTransports', label: 'Transports', hint: 'Réglages de connexion de Traefik vers vos services (certificat, délais…), par exemple pour un service en HTTPS auto-signé.', icon: <ArrowRight size={15} /> },
-  { id: 'tls', label: 'TLS', hint: 'Options TLS (versions, chiffrements autorisés) et stores de certificats pour le HTTPS.', icon: <Lock size={15} /> }, { id: 'certs', label: 'Certificats', hint: 'Les certificats HTTPS obtenus par Traefik : domaines, émetteur, échéance, et les sites qui n\'en ont pas.', icon: <Lock size={15} /> }, { id: 'files', label: 'Fichiers', hint: 'Les fichiers YAML que Traefik lit. Chaque enregistrement garde une sauvegarde ; vous pouvez les ranger en dossiers.', icon: <FileCode2 size={15} /> }, { id: 'problems', label: 'Problèmes', hint: 'Incohérences détectées : références cassées, doublons, éléments jamais utilisés.', icon: <AlertTriangle size={15} /> },
+  { id: 'tls', label: 'TLS', hint: 'Options TLS (versions, chiffrements autorisés) et stores de certificats pour le HTTPS.', icon: <Lock size={15} /> }, { id: 'certs', label: 'Certificats', hint: 'Les certificats HTTPS obtenus par Traefik : domaines, émetteur, échéance, et les sites qui n\'en ont pas.', icon: <Lock size={15} /> }, { id: 'files', label: 'Fichiers', hint: 'Les fichiers YAML que Traefik lit. Chaque enregistrement garde une sauvegarde ; vous pouvez les ranger en dossiers.', icon: <FileCode2 size={15} /> }, { id: 'plugins', label: 'Plugins', hint: 'Fonctions en plus pour Traefik (CrowdSec, blocage par pays, fail2ban, mise en veille) : installation guidée, versions fixées.', icon: <Puzzle size={15} /> }, { id: 'problems', label: 'Problèmes', hint: 'Incohérences détectées : références cassées, doublons, éléments jamais utilisés.', icon: <AlertTriangle size={15} /> },
 ]
 
 function summary(it) {
@@ -56,7 +59,7 @@ export default function Traefik() {
   const ov = useOverview(); const meta = useMeta()
   const [params, setParams] = useSearchParams(); const { can } = useNode()
   const feats = useFeatures()
-  const allowed = TABS.filter((t) => (t.id === 'files' ? can('files.view') : t.id === 'certs' ? can('certs.view') && feats?.certs.enabled !== false : t.id === 'problems' ? can('traefik.all') : can(FAMILY[t.id] + '.view')))
+  const allowed = TABS.filter((t) => (t.id === 'files' ? can('files.view') : t.id === 'certs' ? can('certs.view') && feats?.certs.enabled !== false : t.id === 'problems' || t.id === 'plugins' ? can('traefik.all') : can(FAMILY[t.id] + '.view')))
   const tab = allowed.some((t) => t.id === params.get('tab')) ? params.get('tab') : (allowed[0]?.id || 'routers')
   const fam = FAMILY[tab]
   const [proto, setProto] = useState('http')
@@ -101,8 +104,9 @@ export default function Traefik() {
       <Tabs value={tab} onChange={setTab} tabs={allowed.map((t) => ({ ...t, count: t.id === 'problems' ? issues.filter((i) => i.level !== 'info').length : ['routers', 'services', 'middlewares'].includes(t.id) ? counts(t.id) : undefined }))} />
       {tab === 'files' && <Files />}
       {tab === 'certs' && <Certs />}
+      {tab === 'plugins' && <PluginsTab onNewMiddleware={can('middlewares.create') ? (p) => { const ui = PLUGIN_UI[p.id]; let n = ui?.name || p.key, i = 2; while (items.some((x) => x.kind === 'middlewares' && x.name === n)) n = `${ui?.name || p.key}-${i++}`; setProto('http'); setEdit({ isNew: true, proto: 'http', kind: 'middlewares', template: { name: n, spec: { plugin: { [p.key]: { ...(ui?.defaults || {}) } } } } }) } : null} />}
       {tab === 'problems' && <Problems issues={issues} onOpen={(i) => i.item ? setParams({ edit: i.item }) : setTab('files')} />}
-      {!['files', 'problems', 'certs'].includes(tab) && (
+      {!['files', 'problems', 'certs', 'plugins'].includes(tab) && (
         <>
           <div className="row wrap" style={{ marginBottom: 14 }}>
             {tab !== 'tls' && <Seg value={proto} onChange={setProto} options={[{ id: 'http', label: 'HTTP', hint: 'Sites web et API (HTTP / HTTPS) : le cas le plus courant.' }, { id: 'tcp', label: 'TCP', hint: 'Connexions TCP brutes : base de données, SSH, courrier…' }, ...(tab === 'serversTransports' || tab === 'middlewares' ? [] : [{ id: 'udp', label: 'UDP', hint: 'Connexions UDP : jeux, DNS, VPN…' }])]} />}
@@ -290,14 +294,15 @@ export function ItemEditor({ item, isNew, proto: p0, kind: k0, template, items, 
           {view === 'yaml' ? (
             <div className="editor-wrap" style={{ height: 420 }}><CodeEditor value={yamlTxt} onChange={setYamlTxt} onSave={() => save.mutate()} /></div>
           ) : (
-            gallery ? <MiddlewareGallery onOther={() => { setGallery(false); setAllTypes(true) }}
+            gallery ? <MiddlewareGallery onOther={() => { setGallery(false); setAllTypes(true) }} onPlugin={() => { setFrom('gallery'); setSpec({ plugin: {} }); setGallery(false) }}
               onPick={(p) => { setFrom('gallery'); setSpec(p.spec); if (!name.trim()) { let n = p.name, i = 2; while (refs.middlewares.includes(n)) n = `${p.name}-${i++}`; setName(n) } setGallery(false) }} /> : (
               <>
                 {catalog && (guided && type && !allTypes
                   ? <TypeHeader type={type} preset={preset} desc={catalog[type]?.desc} onBack={() => { setSpec({}); if (isNew && from === 'gallery') setGallery(true); else setAllTypes(true) }} backLabel={isNew && from === 'gallery' ? 'Retour' : 'Changer de type'} />
                   : <TypePicker catalog={catalog} kind={kind} type={type} onBack={guided && isNew && !type ? () => { setAllTypes(false); setGallery(true) } : guided && type ? () => setAllTypes(false) : null}
                     onChange={(t) => { setSpec(t ? { [t]: {} } : {}); if (t) { setAllTypes(false); setFrom('list') } }} />)}
-                {fields && (!catalog || type) && <SchemaForm key={type} fields={fields} value={body} onChange={setBody} ctx={ctx} show={preset?.show} />}
+                {type === 'plugin' && kind === 'middlewares' ? <PluginForm value={body} onChange={setBody} ctx={ctx} rawFields={fields} />
+                  : fields && (!catalog || type) && <SchemaForm key={type} fields={fields} value={body} onChange={setBody} ctx={ctx} show={preset?.show} />}
               </>)
           )}
         </div>

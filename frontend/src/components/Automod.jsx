@@ -5,6 +5,7 @@ import { api } from '../api.js'
 import { Badge, Btn, Empty, Field, Info, Loading, Modal, Switch, useUi } from './ui.jsx'
 import { COUNTRY_CODES, GROUPS, countryName } from '../lib/countries.js'
 import { ago } from '../lib/features.js'
+import { usePlugins } from './PluginsPanel.jsx'
 
 // Automod : des règles « si l'adresse remplit ces conditions, alors on la bannit ». Toujours commencer en observation.
 const HOURS = [{ v: 1, l: '1 heure' }, { v: 24, l: '24 heures' }, { v: 168, l: '7 jours' }, { v: 720, l: '30 jours' }, { v: '', l: 'définitivement' }]
@@ -106,7 +107,8 @@ const Seg2 = ({ value, onChange, options }) => <div className="seg">{options.map
 export default function Automod({ f }) {
   const { toast, confirm } = useUi(); const qc = useQueryClient()
   const q = useQuery({ queryKey: ['obs-automod'], queryFn: () => api.get('/obs/automod'), refetchInterval: 30000, retry: false })
-  const [edit, setEdit] = useState(null)
+  const [edit, setEdit] = useState(null); const pl = usePlugins()
+  const f2b = pl.data?.plugins?.find((p) => p.id === 'fail2ban' && p.middlewares.length > 0)
   const refresh = () => qc.invalidateQueries({ queryKey: ['obs-automod'] })
   const upd = useMutation({ mutationFn: ({ r, patch }) => api.put(`/obs/automod/${r.id}`, { name: r.name, conditions: r.conditions, mode: r.mode, hours: r.hours, enabled: r.enabled, ...patch }), onSuccess: refresh, onError: (e) => toast(e.message, 'err') })
   const del = useMutation({ mutationFn: (id) => api.del(`/obs/automod/${id}`), onSuccess: () => { refresh(); toast('Règle supprimée') }, onError: (e) => toast(e.message, 'err') })
@@ -128,6 +130,7 @@ export default function Automod({ f }) {
   return (
     <div className="col gap-lg">
       <div className="muted">L'automod bannit tout seul les adresses qui remplissent vos conditions : un pays, « suspecte », un type d'attaque, un volume de requêtes ou d'erreurs. Il regarde le journal d'accès toutes les 30 secondes. <b>Commencez toujours en observation</b> : la règle note qui elle aurait banni, sans rien bloquer. Le réseau local et les adresses validées ne sont jamais visés, et une adresse sans pays connu n'est jamais bannie par une condition de pays.</div>
+      {f2b && <div className="banner info"><AlertTriangle size={16} /><span>Le plugin <b>fail2ban</b> est aussi utilisé sur ce nœud ({f2b.middlewares.map((m) => m.name).join(', ')}) : il bannit de lui-même, dans Traefik, sans passer par cette liste. Les deux peuvent cohabiter, mais une adresse peut alors être bloquée par l'un sans apparaître dans l'autre : en général, on garde l'un ou l'autre.</span></div>}
       {!d.available && <div className="banner err"><AlertTriangle size={16} /><span>Le journal d'accès de Traefik n'est pas branché : l'automod n'a rien à lire (voir l'aide, « Fonctionnalités facultatives »).</span></div>}
       {d.available && !d.geo.available && <div className="banner info"><AlertTriangle size={16} /><span>Sans la base de localisation, les conditions de pays sont indisponibles (onglet « Adresses IP », bouton « Télécharger la base »). Les autres conditions marchent.</span></div>}
 

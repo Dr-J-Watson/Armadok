@@ -229,6 +229,12 @@ CREATE TABLE IF NOT EXISTS ip_bans (
   created_by TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, expires_at REAL,
   UNIQUE (node_id, ip)
 );
+CREATE TABLE IF NOT EXISTS node_plugin_settings (
+  node_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY (node_id, key)
+);
+CREATE TABLE IF NOT EXISTS crowdsec_pushed (
+  node_id TEXT NOT NULL, ip TEXT NOT NULL, expires_at REAL, PRIMARY KEY (node_id, ip)
+);
 CREATE TABLE IF NOT EXISTS ip_trusted (
   id INTEGER PRIMARY KEY, node_id TEXT NOT NULL, ip TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL,

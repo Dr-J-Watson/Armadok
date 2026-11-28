@@ -10,6 +10,7 @@ from . import accesslog, alerts, attacks as atk, automod, bans, db, geo, obs_sco
 from .nodes import NodeCtx, node_cap, node_ctx
 from .traefik_store import StoreError
 
+from . import traefik_plugins  # noqa: E402
 router = APIRouter(prefix="/api/obs")
 
 
@@ -383,7 +384,7 @@ def get_bans(ctx: NodeCtx = Depends(node_cap("security.view"))):
     rows = _present(ctx, raw)
     return {"bans": rows, "canBan": ctx.can("security.ban"), "stats": bans.stats(rows),
             "limit": bans.limit(ctx.id), "overflow": bans.overflow(ctx.id), "defaultLimit": bans.DEFAULT_LIMIT, "limitRange": list(bans.LIMIT_RANGE),
-            "count": len(raw)}
+            "count": len(raw), "backend": "crowdsec" if traefik_plugins.crowdsec_bans(ctx.id) else "file"}
 
 
 class OverflowBody(BaseModel):
@@ -560,6 +561,8 @@ def edit_ban(bid: int, body: BanEditBody, ctx: NodeCtx = Depends(node_cap("secur
         r = bans.update(ctx.id, bid, body.hours, body.reason)
     except bans.BanError as e:
         raise HTTPException(e.status, str(e))
+    except StoreError as e:
+        raise HTTPException(e.status, f"Durée changée, mais CrowdSec ne l'a pas prise en compte : {e}")
     if r is None:
         raise HTTPException(404, "Bannissement introuvable")
     ctx.audit("ip.ban.edit", f"{accesslog.mask_ip(r['ip']) if not ctx.can('security.ips.reveal') else r['ip']} · {'définitif' if body.hours is None else str(body.hours) + ' h'}")

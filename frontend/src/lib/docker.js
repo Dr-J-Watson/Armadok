@@ -18,6 +18,7 @@ export const stateOf = (c) => {
   const [label, kind] = STATE[c.state] || [c.state || '?', '']
   if (c.state === 'running' && c.health === 'unhealthy') return ['En marche · défaillant', 'err']
   if (c.state === 'running' && c.health === 'starting') return ['Démarrage', 'warn']
+  if (c.sleeping) return ['En veille', 'info']   // Sablier : arrêté exprès, réveillé à la première visite
   return [label, kind]
 }
 

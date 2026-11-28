@@ -316,6 +316,8 @@ def put_item(body: ItemBody, ctx: NodeCtx = Depends(node_traefik)):
     items, _ = ctx.store.items()
     exists = any(i["id"] == f"{body.proto}/{body.kind}/{body.oldName or body.name}" for i in items)
     ctx.need(capmod.prefix_of(body.proto, body.kind) + (".edit" if exists else ".create"))
+    if body.kind == "middlewares" and body.oldName and body.oldName != body.name and body.oldName in _globals(ctx):
+        raise HTTPException(409, f"« {body.oldName} » est placé sur tous les sites (points d'entrée de Traefik) : retirez-le d'abord de là (Plugins), sinon tous les sites tomberaient")
     target = body.file
     if not target and not exists:
         target = suggest_file(items, ctx.store.list_dirs(), body.proto, body.kind, body.name)
@@ -324,10 +326,17 @@ def put_item(body: ItemBody, ctx: NodeCtx = Depends(node_traefik)):
     return {"file": file}
 
 
+def _globals(ctx) -> set[str]:
+    from .traefik_plugins import protected_globals
+    return protected_globals(ctx.id)
+
+
 @router.delete("/traefik/item")
 def del_item(proto: str, kind: str, name: str, ctx: NodeCtx = Depends(node_traefik)):
     ctx.need("traefik.all")
     ctx.need(capmod.prefix_of(proto, kind) + ".delete")
+    if proto == "http" and kind == "middlewares" and name in _globals(ctx):
+        raise HTTPException(409, f"« {name} » est placé sur tous les sites (points d'entrée de Traefik) : retirez-le d'abord de là (Plugins), sinon tous les sites tomberaient")
     file = ctx.store.delete_item(proto, kind, name)
     ctx.audit("traefik.item.delete", f"{proto}/{kind}/{name} ({file})")
     return {"file": file}

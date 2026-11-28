@@ -34,6 +34,7 @@ from .routes_backup import router as backup_router
 from .routes_node_backup import router as node_backup_router
 from . import backup as backup_mod
 from .routes_terminal import router as terminal_router
+from .routes_plugins import router as plugins_router
 from . import imagecheck as imagewatch
 from . import accesslog, alerts as alerts_engine, automod as automod_engine, bans as bans_engine
 from .routes_rbac import router as rbac_router
@@ -84,7 +85,7 @@ _po.sweep_later()
 automod_engine.start()
 hub_link.start()
 app = FastAPI(title="Armadok", docs_url=None, redoc_url=None, openapi_url=None)
-for r in (auth_router, nodes_router, admin_router, worker_router, events_router, rbac_router, access_router, dns_router, traefik_router, toggle_router, certs_router, obs_router, docker_router, projects_router, templates_router, backup_router, node_backup_router, link_router, links_admin_router, relay_router, guest_router, hooks_router, terminal_router):
+for r in (auth_router, nodes_router, admin_router, worker_router, events_router, rbac_router, access_router, dns_router, traefik_router, toggle_router, certs_router, obs_router, docker_router, projects_router, templates_router, backup_router, node_backup_router, link_router, links_admin_router, relay_router, guest_router, hooks_router, terminal_router, plugins_router):
     app.include_router(r)
 
 

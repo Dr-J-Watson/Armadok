@@ -111,8 +111,44 @@ def _rule(ips: list[str]) -> str:
 
 
 def sync(node: dict, store) -> None:
-    """Réécrit les routeurs de bannissement d'après la base (et les retire s'il n'y a plus rien à bannir)."""
-    ips = [r["ip"] for r in db.rows("SELECT ip FROM ip_bans WHERE node_id=? ORDER BY created_at", (node["id"],))]
+    """Applique les bannissements de la base : dans le fichier de Traefik (par défaut), ou dans CrowdSec quand le nœud les lui confie
+    (voir traefik_plugins.crowdsec_bans) ; le fichier est alors vidé."""
+    from . import traefik_plugins
+    cs = traefik_plugins.crowdsec_bans(node["id"])
+    if cs:
+        _sync_crowdsec(node, cs)
+        _sync_file(node, store, [])
+        return
+    db.run("DELETE FROM crowdsec_pushed WHERE node_id=?", (node["id"],))   # revenu au fichier : CrowdSec garde ses décisions jusqu'à leur échéance
+    _sync_file(node, store, [r["ip"] for r in db.rows("SELECT ip FROM ip_bans WHERE node_id=? ORDER BY created_at", (node["id"],))])
+
+
+PERMANENT = "87600h"   # « définitif » pour CrowdSec : dix ans
+
+
+def _sync_crowdsec(node: dict, cs: dict) -> None:
+    """Pousse vers l'agent CrowdSec seulement ce qui a changé depuis la dernière fois (ajouts, levées, durées)."""
+    from .traefik_plugins import node_op
+    now = time.time()
+    want = {r["ip"]: (r["expires_at"], r["reason"]) for r in db.rows("SELECT ip, expires_at, reason FROM ip_bans WHERE node_id=?", (node["id"],))}
+    have = {r["ip"]: r["expires_at"] for r in db.rows("SELECT ip, expires_at FROM crowdsec_pushed WHERE node_id=?", (node["id"],))}
+    for ip in [i for i in have if i not in want]:
+        node_op(node, "d_crowdsec", {"container": cs["container"], "action": "delete", "ip": ip})
+        db.run("DELETE FROM crowdsec_pushed WHERE node_id=? AND ip=?", (node["id"], ip))
+    for ip, (exp, reason) in want.items():
+        if ip in have and have[ip] == exp:
+            continue
+        if exp is not None and exp <= now:
+            continue
+        duration = PERMANENT if exp is None else f"{max(60, int(exp - now))}s"
+        if ip in have:   # durée changée : on remplace la décision
+            node_op(node, "d_crowdsec", {"container": cs["container"], "action": "delete", "ip": ip})
+        node_op(node, "d_crowdsec", {"container": cs["container"], "action": "add", "ip": ip, "duration": duration, "reason": reason})
+        db.run("INSERT OR REPLACE INTO crowdsec_pushed(node_id, ip, expires_at) VALUES(?,?,?)", (node["id"], ip, exp))
+
+
+def _sync_file(node: dict, store, ips: list[str]) -> None:
+    """Réécrit les routeurs de bannissement du fichier de Traefik (et les retire s'il n'y a plus rien à bannir)."""
     items, _ = store.items()
     exists = {(i["kind"], i["name"]) for i in items if i["proto"] == "http"}
     if not ips:
@@ -232,6 +268,12 @@ def update(node_id: str, bid: int, hours: float | None, reason: str | None = Non
         db.run("UPDATE ip_bans SET expires_at=? WHERE id=?", (exp, bid))
     else:
         db.run("UPDATE ip_bans SET expires_at=?, reason=? WHERE id=?", (exp, reason.strip()[:200], bid))
+    from . import traefik_plugins
+    if traefik_plugins.crowdsec_bans(node_id):   # CrowdSec tient l'échéance lui-même : on lui redonne la nouvelle durée
+        from .nodes import node_out, store_for
+        row = db.one("SELECT * FROM nodes WHERE id=?", (node_id,))
+        if row:
+            sync(node_out(row), store_for(node_out(row)))
     publish("security", node_id)
     return {"id": bid, "ip": r["ip"], "expires_at": exp}
 

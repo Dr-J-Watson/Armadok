@@ -42,8 +42,15 @@ def live_status(node: dict) -> dict:
                                                        "error": r.get("error")}
             except Exception:
                 pass
+        middlewares = {}
+        try:   # l'état des middlewares : sert à savoir si un plugin est bien chargé (un plugin inconnu met son middleware en erreur)
+            for m in _get(base, "/api/http/middlewares?per_page=1000"):
+                middlewares[m["name"]] = {"status": m.get("status"), "provider": m.get("provider"), "type": m.get("type"), "error": m.get("error"),
+                                          "plugins": sorted((m.get("plugin") or {}).keys()) if isinstance(m.get("plugin"), dict) else []}
+        except Exception:
+            middlewares = None
         data = {"available": True, "version": _get(base, "/api/version").get("Version"),
-                "entrypoints": [e["name"] for e in _get(base, "/api/entrypoints")], "routers": routers}
+                "entrypoints": [e["name"] for e in _get(base, "/api/entrypoints")], "routers": routers, "middlewares": middlewares}
     except Exception as e:
         data = {"available": False, "error": str(e)}
     _cache[node["id"]] = (time.time(), base, data)

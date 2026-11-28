@@ -53,9 +53,12 @@ def info(ctx: NodeCtx = Depends(docker_cap("docker.view"))):
 def containers(ctx: NodeCtx = Depends(docker_cap("docker.view"))):
     lst = run(ctx, "d_containers", {"all": True})["containers"]
     links = docker_link.link_containers(ctx, lst)
+    from .traefik_plugins import sleeping_for
+    asleep = sleeping_for(ctx)
     for c in lst:
         c["links"] = links.get(c["name"], [])
         c["protected"] = _protected(c)
+        c["sleeping"] = c["name"] in asleep and c["state"] != "running"   # Sablier : arrêté exprès, réveillé à la première visite
     return {"containers": lst}
 
 

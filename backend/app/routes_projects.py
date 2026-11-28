@@ -103,6 +103,8 @@ def _hide_env_images(ctx: NodeCtx, rows: list[dict]) -> list[dict]:
 
 def summarize(ctx: NodeCtx, e: dict, cs: list[dict], links: dict[str, list[dict]], row=None, access: bool = True) -> dict:
     ctxs = getattr(links, "ctxs", {})
+    from .traefik_plugins import sleeping_for
+    asleep = sleeping_for(ctx) if ctx is not None else set()   # Sablier : arrêté exprès, réveillé à la première visite
     services = []
     seen = set()
     for s in e["services"]:
@@ -110,6 +112,8 @@ def summarize(ctx: NodeCtx, e: dict, cs: list[dict], links: dict[str, list[dict]
         seen.update(c["id"] for c in mine)
         run_n = sum(1 for c in mine if c["state"] == "running")
         state = "absent" if not mine else "running" if run_n == len(mine) else "partial" if run_n else "stopped"
+        if state == "stopped" and all(c["name"] in asleep for c in mine):
+            state = "sleeping"
         lk = [l for c in mine for l in links.get(c["name"], [])]
         done = bool(mine) and not run_n and all(str(c.get("status") or "").startswith("Exited (0)") for c in mine)   # service « init » / ponctuel terminé normalement : arrêté exprès
         services.append({**s, "state": state, "done": done, "containers": [_slim(c) for c in mine], "links": lk, "hosts": linkage.hosts_of(lk)})
@@ -117,7 +121,9 @@ def summarize(ctx: NodeCtx, e: dict, cs: list[dict], links: dict[str, list[dict]
     extra = [c for c in cs if c["id"] not in seen]
     expected = [s for s in services if not s["profiles"] and not s["done"]]
     running = sum(1 for s in expected if s["state"] == "running")
-    status = "absent" if not cs else "running" if expected and running == len(expected) else "stopped" if not any(c["state"] == "running" for c in cs) else "partial"
+    awake = running + sum(1 for s in expected if s["state"] == "sleeping")
+    status = ("absent" if not cs else "sleeping" if expected and not running and awake == len(expected) else "running" if expected and awake == len(expected)
+              else "stopped" if not any(c["state"] == "running" for c in cs) else "partial")
     alerts = []
     if e["error"]:
         alerts.append({"level": "err", "text": e["error"]})

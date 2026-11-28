@@ -18,6 +18,8 @@ import { usePersist } from '../lib/persist.js'
 import { downloadCsv } from '../lib/csv.js'
 import { useGo } from '../lib/nav.js'
 import { useOverview } from './Traefik.jsx'
+import CrowdsecBans from '../components/CrowdsecDecisions.jsx'
+import { usePlugins } from '../components/PluginsPanel.jsx'
 
 const CLASS_COLOR = { '2xx': 'var(--ok)', '3xx': 'var(--info)', '4xx': 'var(--warn)', '5xx': 'var(--err)' }
 const SEV = { info: ['info', 'Info'], warning: ['warn', 'Avertissement'], critical: ['err', 'Critique'] }
@@ -351,13 +353,18 @@ function BulkBanModal({ refs, rows, onClose }) {
 
 // « Bannir ce pays » : crée une règle d'automod (observation d'abord, par prudence).
 function CountryBanModal({ code, name, onClose }) {
-  const { toast } = useUi(); const qc = useQueryClient(); const go = useGo()
+  const { toast } = useUi(); const qc = useQueryClient(); const go = useGo(); const pl = usePlugins()
+  const geo = pl.data?.geoblock?.middleware ? pl.data.geoblock : null
+  const blocked = geo ? (geo.mode === 'allow' ? !geo.countries.includes(code) : geo.countries.includes(code)) : false
+  const geoSet = useMutation({ mutationFn: (block) => api.post('/plugins/geoblock/country', { code, block }), onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['plugins'] }); qc.invalidateQueries({ queryKey: ['overview'] }); toast(r.blocked ? `${name} est bloqué par Traefik sur tous les sites` : `${name} n'est plus bloqué`); onClose() }, onError: (e) => toast(e.message, 'err') })
   const [mode, setMode] = useState('observe'); const [hours, setHours] = useState(24)
   const save = useMutation({ mutationFn: () => api.post('/obs/automod', { name: `Pays : ${name}`, conditions: { country: { mode: 'in', codes: [code] } }, mode, hours: hours === '' ? null : Number(hours), enabled: true }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['obs-automod'] }); toast(mode === 'block' ? `Règle créée : les adresses de ${name} seront bannies automatiquement` : `Règle créée en observation : rien n'est banni, elle journalise ce qu'elle aurait banni`); onClose(); go('/monitoring?tab=automod') }, onError: (e) => toast(e.message, 'err') })
   return (
     <Modal small title={`Bannir les adresses de ${name}`} onClose={onClose} footer={<><Btn onClick={onClose}>Annuler</Btn><Btn kind={mode === 'block' ? 'danger' : 'primary'} busy={save.isPending} onClick={() => save.mutate()}>Créer la règle</Btn></>}>
       <div className="col">
+        {geo && <div className="banner info col" style={{ margin: 0, gap: 6 }}><div><b>Blocage par pays</b> (plugin Traefik, middleware « {geo.middleware} » sur tous les sites) : {blocked ? <>{name} y est <b>déjà bloqué</b>.</> : <>bloque tout le pays immédiatement, sans attendre qu'une adresse se montre.</>}</div>
+          <div><Btn small kind={blocked ? '' : 'danger'} busy={geoSet.isPending} onClick={() => geoSet.mutate(!blocked)}>{blocked ? `Débloquer ${name}` : `Bloquer ${name} dans Traefik`}</Btn></div></div>}
         <div className="muted">Crée une règle d'automod : toute adresse dont le pays est <b>{name}</b> sera concernée. Les adresses du réseau local et les adresses validées ne le sont jamais.</div>
         <Field label="Mode"><Seg options={[{ id: 'observe', label: 'Observation (recommandé)' }, { id: 'block', label: 'Blocage' }]} value={mode} onChange={setMode} /></Field>
         <div className="muted small">{mode === 'observe' ? 'Rien n\'est banni : l\'onglet Automod montre ce que la règle aurait fait. Vous la passez en blocage quand vous êtes sûr.' : 'Les adresses de ce pays reçoivent un 403 sur tous les sites de ce nœud, dès la prochaine passe (moins d\'une minute).'}</div>
@@ -498,9 +505,10 @@ function Bans({ f }) {
   return (
     <div className="col">
       <BanLimit d={q.data} />
+      <CrowdsecBans />
       {cards.length > 0 && <div className="grid stats">{cards.map(([l, v, s]) => <div key={l} className="card stat static"><div className="muted">{l}</div><b>{v}</b><div className="sub">{s}</div></div>)}</div>}
       {st.countries.length > 1 && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><span className="muted small">Par pays :</span>{st.countries.map((c) => <Badge key={c.code}>{c.name} · {c.n}</Badge>)}</div>}
-      <div className="row"><SearchBox value={bs} onChange={setBs} placeholder="Adresse, raison, auteur, pays, date…" /><div className="muted grow">Une adresse bannie reçoit une erreur 403 sur tous les sites de ce nœud (règle Traefik, fichier <code>zz-webui-bans.yml</code>). Derrière un autre proxy (Cloudflare…), Traefik voit l'adresse du proxy.</div>
+      <div className="row"><SearchBox value={bs} onChange={setBs} placeholder="Adresse, raison, auteur, pays, date…" /><div className="muted grow">{q.data.backend === 'crowdsec' ? <>Une adresse bannie est bloquée sur tous les sites de ce nœud par CrowdSec (décision de l'agent, appliquée par le middleware placé sur tous les sites).</> : <>Une adresse bannie reçoit une erreur 403 sur tous les sites de ce nœud (règle Traefik, fichier <code>zz-webui-bans.yml</code>). Derrière un autre proxy (Cloudflare…), Traefik voit l'adresse du proxy.</>}</div>
         {q.data.bans.length > 0 && <Btn small kind="ghost" title="Télécharger la liste (CSV)" onClick={() => downloadCsv('adresses-bannies.csv', ['Adresse', 'Raison', 'Par', 'Depuis', 'Jusqu\'au'], q.data.bans.map((b) => [b.ip, b.reason || '', b.created_by, new Date(b.created_at * 1000).toISOString(), b.expires_at ? new Date(b.expires_at * 1000).toISOString() : 'définitif']))}><FileDown size={14} /> CSV</Btn>}{f.bans.manage && f.ips.reveal && <Btn kind="primary" onClick={() => setAdd(true)}><Ban size={14} /> Bannir une adresse</Btn>}</div>
       {q.data.bans.length === 0 ? <div className="card"><Empty><Ban size={28} /><div>Aucune adresse bannie.</div>{f.bans.manage && f.ips.reveal && <Btn kind="primary" style={{ marginTop: 10 }} onClick={() => setAdd(true)}><Ban size={14} /> Bannir une adresse</Btn>}</Empty></div> : (
         <div className="card flush"><table className="t"><thead><tr><th>{th('ip', 'Adresse')}</th><th>{th('reason', 'Raison')}</th><th>{th('by', 'Par')}</th><th>{th('created', 'Banni le')}</th><th>{th('attempts', 'Tentatives')}</th><th>{th('until', "Jusqu'au")}</th><th /></tr></thead><tbody>

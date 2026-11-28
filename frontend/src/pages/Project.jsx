@@ -24,7 +24,7 @@ import { enc, fmtSize, portLabel } from '../lib/docker.js'
 import { fmtNum } from '../lib/features.js'
 import { useGo } from '../lib/nav.js'
 
-const SVC_LABEL = { running: 'En marche', partial: 'Partiel', stopped: 'Arrêté', absent: 'Non démarré' }
+const SVC_LABEL = { running: 'En marche', partial: 'Partiel', sleeping: 'En veille (Sablier)', stopped: 'Arrêté', absent: 'Non démarré' }
 const svcLabel = (x) => (x.done ? 'Terminé' : SVC_LABEL[x.state])
 const svcDot = (x) => (x.done ? SVC_DOT.absent : SVC_DOT[x.state])
 

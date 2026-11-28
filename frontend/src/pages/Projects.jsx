@@ -18,8 +18,8 @@ import NewProject from '../components/NewProject.jsx'
 import TemplatesView from '../components/TemplatesView.jsx'
 import { FolderModal, FolderTile, MoveModal, SectionCrumbs, UpTile, folderStats, useFolderNav } from '../components/ProjectFolders.jsx'
 
-export const STATUS = { running: ['En marche', 'ok'], partial: ['Partiel', 'warn'], stopped: ['Arrêté', ''], absent: ['Non démarré', ''] }
-export const SVC_DOT = { running: 'var(--ok)', partial: 'var(--warn)', stopped: 'var(--muted)', absent: 'var(--border)' }
+export const STATUS = { running: ['En marche', 'ok'], partial: ['Partiel', 'warn'], sleeping: ['En veille', 'info'], stopped: ['Arrêté', ''], absent: ['Non démarré', ''] }
+export const SVC_DOT = { running: 'var(--ok)', partial: 'var(--warn)', sleeping: 'var(--info)', stopped: 'var(--muted)', absent: 'var(--border)' }
 
 // Somme CPU / mémoire des conteneurs d'un projet, d'après les statistiques déjà chargées pour la page Docker.
 export function useProjectStats() {

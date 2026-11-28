@@ -1,4 +1,4 @@
-import { ArrowLeft, Box, CornerUpRight, FolderMinus, Gauge, KeyRound, Link2, Network, Package, Shield, ShieldCheck, TriangleAlert, Wrench } from 'lucide-react'
+import { ArrowLeft, Box, CornerUpRight, FolderMinus, Gauge, KeyRound, Link2, Network, Package, Puzzle, Shield, ShieldCheck, TriangleAlert, Wrench } from 'lucide-react'
 import { Btn } from './ui.jsx'
 import { MW_PRESETS } from '../traefik/presets.js'
 import { GROUP_COLOR, humanOf, techName } from '../traefik/human.js'
@@ -7,7 +7,7 @@ const ICONS = { KeyRound, ShieldCheck, Network, Shield, CornerUpRight, FolderMin
 const Ico = ({ name, size = 18 }) => { const I = ICONS[name] || Box; return <I size={size} /> }
 
 // Étape 1 de la création d'un middleware : choisir ce qu'on veut faire, pas un nom technique.
-export function MiddlewareGallery({ onPick, onOther }) {
+export function MiddlewareGallery({ onPick, onOther, onPlugin }) {
   return (
     <div className="col">
       <h3>Que voulez-vous faire ?</h3>
@@ -18,6 +18,7 @@ export function MiddlewareGallery({ onPick, onOther }) {
             <span className="ic"><Ico name={p.icon} /></span>
             <span className="grow"><b>{p.title}</b><span className="muted small">{p.desc}</span><code className="small muted">{techName(p.type)}</code></span>
           </button>))}
+        {onPlugin && <button type="button" className="mwcard" onClick={onPlugin}><span className="ic"><Puzzle size={18} /></span><span className="grow"><b>Plugin Traefik</b><span className="muted small">CrowdSec, blocage par pays, fail2ban, mise en veille (Sablier) : installation guidée.</span><code className="small muted">plugin</code></span></button>}
         <button type="button" className="mwcard other" onClick={onOther}><span className="ic"><Wrench size={18} /></span><span className="grow"><b>Autre type…</b><span className="muted small">Tous les middlewares Traefik (redirections par motif, CORS, plugins…).</span></span></button>
       </div>
     </div>

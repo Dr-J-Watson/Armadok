@@ -38,6 +38,7 @@ un site créé dans Traefik peut créer son sous-domaine, et inversement.
 | 🔧 | [Configuration](#-configuration) | régler les variables d'environnement |
 | 🏗 | [Constructeur de piles Docker](#-constructeur-de-piles-docker) | générer vos fichiers `compose` et `.env` |
 | 📊 | [Surveillance](#-surveillance) | métriques, alertes, adresses IP, bannissement, automod |
+| 🧩 | [Plugins Traefik](#-plugins-traefik) | CrowdSec, blocage par pays, fail2ban, mise en veille |
 | 👥 | [Droits et utilisateurs](#-droits-et-utilisateurs) | rôles, droits fins, partage de domaines |
 | 🌍 | [Fournisseurs DNS](#-fournisseurs-dns) | OVH, DuckDNS, AdGuard Home, Pi-hole, DNS local |
 | 🔒 | [Certificats HTTPS](#-certificats-https) | les voir, les redemander, les renouveler |
@@ -508,6 +509,39 @@ Des règles du type *« si le pays est… / l'adresse est suspecte / type d'atta
 </details>
 
 ---
+
+## 🧩 Plugins Traefik
+
+**Traefik → Plugins** : un catalogue fermé de plugins, aux versions fixées et essayées sur Traefik 3.7, avec installation guidée.
+
+| Plugin | Ce qu'il fait | Avec |
+|---|---|---|
+| **CrowdSec** (`maxlerebourg/crowdsec-bouncer-traefik-plugin` v1.8.2) | bloque les adresses malveillantes : détection sur votre journal d'accès, liste partagée par la communauté, pare-feu applicatif en option | un agent CrowdSec (`crowdsecurity/crowdsec:v1.8.2`) |
+| **Blocage par pays** (`david-garcia-garcia/traefik-geoblock` v1.2.1) | autorise ou bloque des pays ; base de géolocalisation **locale** (aucune adresse de visiteur envoyée ailleurs) | Traefik 3.5 ou plus |
+| **fail2ban** (`tomMoulard/fail2ban` v0.9.0) | bannit pour un temps une adresse qui accumule les erreurs | rien |
+| **Sablier** (`sablierapp/sablier-traefik-plugin` v1.5.1) | arrête les services peu utilisés, les réveille à la première visite | le service Sablier (`sablierapp/sablier:1.21.1`, socket Docker) |
+
+**Installer** : un plugin se déclare dans la configuration de *démarrage* de Traefik (`--experimental.plugins.<nom>.modulename/version`).
+- Si Traefik est un **projet** de vos racines de projets (cas d'une pile créée par Armadok), Armadok écrit les lignes dans son compose (avec historique), ajoute le dossier `plugins-storage` (Traefik y range les plugins téléchargés, même s'il ne tourne pas en root) et le relance.
+- Sinon, Armadok affiche les lignes à copier (arguments ou `traefik.yml`).
+
+Traefik télécharge le plugin **depuis GitHub à son démarrage** : il lui faut un accès sortant.
+
+**Utiliser** : Traefik → Middlewares → Nouveau → *Plugin Traefik*, puis le formulaire du plugin. Armadok vérifie que Traefik l'a bien chargé (un middleware dont le plugin manque est écarté en silence par Traefik : il apparaît en erreur dans Armadok). Pour CrowdSec et Sablier, *Créer et lancer le projet* prépare le service à côté (même réseau que Traefik ; pour CrowdSec, le journal d'accès monté en lecture seule et une clé de bouncer tirée au hasard dans son `.env`).
+
+**Sur tous les sites** : un middleware peut être placé sur les points d'entrée de Traefik (`--entrypoints.<nom>.http.middlewares`) : il s'applique alors à tous les sites du nœud, interface comprise. Armadok refuse tant que Traefik ne l'a pas chargé, et refuse de le supprimer ou de le renommer tant qu'il y est placé.
+
+**Ce qui s'adapte dans l'interface**
+- **Bannies** : les bannissements d'Armadok (à la main ou par l'automod) peuvent être confiés à CrowdSec. Même liste, mêmes durées, même limite : chacun devient une décision de l'agent (trois commandes `cscli` fixes, dans son conteneur seulement), et `zz-webui-bans.yml` est retiré. Les décisions prises par l'agent lui-même s'affichent à part.
+- **Carte des visiteurs** : « Bloquer ce pays dans Traefik » quand un blocage par pays est placé sur tous les sites.
+- **Automod** : prévient quand fail2ban bannit aussi de son côté.
+- **Docker et Projets** : un conteneur mis en veille par Sablier s'affiche « en veille », sans alerte.
+
+> CrowdSec : les réglages de départ laissent passer les visiteurs si l'agent est arrêté (`streamStartupBlock: false`, `updateMaxFailure: -1`). Avec les valeurs par défaut du plugin, un agent arrêté renvoie 403 à **tout le monde**, interface comprise.
+
+Droit : **Gérer les plugins Traefik** (`node.plugins`). On peut exiger la 2FA pour ce droit, et il est interdit aux invités d'un hub lié : un plugin voit tout le trafic.
+
+Pas dans le catalogue : *cloudflarewarp* (dépôt archivé, plus maintenu) et *Coraza* (encore jeune selon son auteur ; le pare-feu applicatif de CrowdSec le remplace).
 
 ## 👥 Droits et utilisateurs
 

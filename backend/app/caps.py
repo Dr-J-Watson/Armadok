@@ -85,6 +85,7 @@ _group("node", "Administration du nœud", [
     ("node.audit", "Voir l'activité du nœud", "Journal des actions faites sur ce nœud.", ()),
     ("node.domains.view", "Voir les domaines du nœud", "", ()),
     ("node.domains.link", "Rattacher / détacher des domaines", "", ("node.domains.view",)),
+    ("node.plugins", "Gérer les plugins Traefik", "Installer des plugins (CrowdSec, blocage par pays…), modifier la configuration de démarrage de Traefik et le relancer, placer un middleware sur tous les sites. Un plugin voit tout le trafic.", ("traefik.all",)),
     ("node.backup", "Sauvegarder le nœud", "Créer, télécharger et téléverser des sauvegardes des fichiers du nœud (configuration Traefik, historiques).", ()),
     ("node.restore", "Restaurer une sauvegarde du nœud", "Remplace des fichiers du nœud par ceux d'une sauvegarde : à réserver au propriétaire.", ("node.backup",)),
     ("node.transfer", "Transférer le nœud", "Réservé au propriétaire.", ()),
@@ -123,7 +124,7 @@ NOT_BY_DEFAULT = frozenset({"docker.exec", "projects.delete", "node.restore"})  
 # à ses sauvegardes et à l'exécution de commandes reste réservé aux comptes de CE hub. (Zéro confiance : l'autre hub n'est pas là pour répondre de ce qui se passe ici.)
 GUEST_FORBIDDEN = frozenset(OWNER_ONLY | NOT_BY_DEFAULT | {
     "node.settings", "node.connection", "node.members.view", "node.members.add", "node.members.edit", "node.members.remove", "node.domains.link",
-    "node.audit", "node.backup", "node.restore", "docker.exec", "projects.delete", "projects.env", "projects.rename", "projects.folder", "dns.provider", "dns.share", "dns.import", "alerts.manage",
+    "node.audit", "node.backup", "node.restore", "node.plugins", "docker.exec", "projects.delete", "projects.env", "projects.rename", "projects.folder", "dns.provider", "dns.share", "dns.import", "alerts.manage",
 })
 
 _SITES = {k for k in ALL if k.startswith("sites.")}
@@ -147,7 +148,7 @@ MFA_SENSITIVE = frozenset({
     "security.ban", "security.automod",                                          # bloquer des adresses, règles automatiques
     "files.edit", "files.create", "files.delete", "files.move", "files.reorganize",   # fichiers YAML bruts : tout Traefik
     "node.settings", "node.connection", "node.members.add", "node.members.edit", "node.members.remove",
-    "node.domains.link", "node.transfer", "node.delete", "node.backup", "node.restore",
+    "node.domains.link", "node.transfer", "node.delete", "node.backup", "node.restore", "node.plugins",
     "dns.provider", "dns.dnssec.edit", "dns.share", "dns.import",
     "alerts.manage",
     "docker.control", "docker.remove", "docker.exec",                           # couper des services, supprimer, terminal
