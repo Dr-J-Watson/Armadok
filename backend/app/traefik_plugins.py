@@ -241,7 +241,8 @@ def edit_compose(text: str, service: str, set_flags: dict[str, str | None], volu
     if cmd is None or isinstance(cmd, str):
         raise PluginError("La commande de Traefik n'est pas une liste d'arguments dans son compose (configuration dans un fichier ?) : ajoutez les lignes à la main", 409)
     for key, value in set_flags.items():
-        idx = next((n for n, x in enumerate(cmd) if str(x).lower().startswith(f"--{key}=") or str(x).lower() == f"--{key}"), None)
+        k = key.lower()   # Traefik ignore la casse des options : « addServicesLabels » et « addserviceslabels » sont la même ligne
+        idx = next((n for n, x in enumerate(cmd) if str(x).lower().startswith(f"--{k}=") or str(x).lower() == f"--{k}"), None)
         line = f"--{key}={value}" if value is not None else None
         if idx is None and line:
             cmd.append(line)

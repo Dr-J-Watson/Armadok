@@ -14,6 +14,7 @@ import WorldMap, { countryColor } from '../components/WorldMap.jsx'
 import { ago, fmtBytes, fmtMs, fmtNum, fmtRate, useFeatures } from '../lib/features.js'
 import { extractHosts, fmtDate } from '../lib/util.js'
 import Fresh from '../components/Fresh.jsx'
+import { PromOffer } from '../components/PrometheusSetup.jsx'
 import { usePersist } from '../lib/persist.js'
 import { downloadCsv } from '../lib/csv.js'
 import { useGo } from '../lib/nav.js'
@@ -50,6 +51,7 @@ export default function Monitoring() {
   return (
     <>
       <div className="page-head"><div><h1>Surveillance</h1><p>Trafic, erreurs, alertes et adresses IP de ce nœud.{f.remoteNote && <> {f.remoteNote}</>}</p></div></div>
+      {!f.metrics.enabled && <PromOffer />}
       {tabs.length === 0 ? <div className="card"><Empty><Activity size={30} /><div>Rien n'est branché sur ce nœud, ou vous n'avez pas les droits correspondants.<br />Prometheus (métriques, alertes) et le journal d'accès (adresses IP) sont facultatifs : l'aide explique comment les activer.</div></Empty></div> : <>
         <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={tabs} />
         {tab === 'overview' && <Overview f={f} onTab={(t) => setParams({ tab: t })} />}

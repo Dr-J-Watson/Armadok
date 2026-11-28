@@ -85,6 +85,43 @@ def config(ctx: NodeCtx = Depends(node_cap("node.settings"))):
             "accessLog": accesslog.status(ctx.id), "kind": ctx.node["kind"]}
 
 
+# ------------------------------------------------------------------ installer Prometheus en un clic
+def _setup(fn, *a):
+    from .traefik_plugins import PluginError
+    try:
+        return fn(*a)
+    except PluginError as e:
+        raise HTTPException(e.status, str(e))
+    except StoreError as e:
+        raise HTTPException(e.status, str(e))
+
+
+@router.get("/prometheus/setup")
+def prometheus_setup_state(ctx: NodeCtx = Depends(node_cap("node.settings"))):
+    from . import prom_setup
+    return _setup(prom_setup.status, ctx)
+
+
+class PromSetupBody(BaseModel):
+    root: str | None = Field(default=None, max_length=1024)
+
+
+@router.post("/prometheus/setup")
+def prometheus_setup_run(body: PromSetupBody, ctx: NodeCtx = Depends(node_cap("node.settings"))):
+    from . import prom_setup
+    return _setup(prom_setup.run, ctx, body.root)
+
+
+class PromOfferBody(BaseModel):
+    dismissed: bool
+
+
+@router.put("/prometheus/offer")
+def prometheus_offer(body: PromOfferBody, ctx: NodeCtx = Depends(node_cap("node.settings"))):
+    from . import prom_setup
+    return prom_setup.set_dismissed(ctx, body.dismissed)
+
+
 @router.post("/test")
 def test(ctx: NodeCtx = Depends(node_cap("node.settings"))):
     base = _prom(ctx)

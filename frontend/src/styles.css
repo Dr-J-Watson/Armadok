@@ -649,3 +649,33 @@ tr.off td:not(.sw):not(.actions), .site.off > :not(.site-actions) { opacity: .55
 .pf-bar { height: 4px; border-radius: 99px; background: var(--panel2); margin-top: 4px; overflow: hidden; } .pf-bar > i { display: block; height: 100%; background: var(--accent); transition: width .15s; }
 
 .crumb-b.on { font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+
+/* Installer Prometheus en un clic : proposition, déroulé, réussite */
+.prom-offer { display: flex; gap: 18px; align-items: flex-start; padding: 20px 22px; margin-bottom: 18px; border: 1px solid var(--border); border-radius: 16px;
+  background: radial-gradient(circle at 0% 0%, var(--accent-soft), transparent 55%), linear-gradient(135deg, var(--panel), var(--panel2)); }
+.prom-offer-ic { flex: none; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, var(--accent), #a35cf5); box-shadow: 0 6px 18px -6px var(--accent); }
+.prom-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.prom-flow-item { display: flex; align-items: center; gap: 8px; }
+.prom-flow-arrow { color: var(--muted); display: grid; place-items: center; margin: 0 2px; }
+.prom-flow-ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; transition: background .2s, color .2s; }
+.prom-flow-ic.ok { background: var(--ok-soft); color: var(--ok); }
+.prom-flow-ic.err { background: var(--err-soft, var(--warn-soft)); color: var(--err, var(--warn)); }
+.prom-steps { display: flex; flex-direction: column; gap: 8px; }
+.prom-step { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); transition: border-color .2s, background .2s; }
+.prom-step-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; transition: background .2s, color .2s; }
+.prom-step.run { border-color: var(--accent); }
+.prom-step.ok .prom-step-ic { background: var(--ok-soft); color: var(--ok); }
+.prom-step.err { border-color: var(--err, var(--warn)); }
+.prom-step.err .prom-step-ic { background: var(--err-soft, var(--warn-soft)); color: var(--err, var(--warn)); }
+.prom-step.slow .prom-step-ic { background: var(--warn-soft); color: var(--warn); }
+.prom-detail summary { cursor: pointer; color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; list-style: none; }
+.prom-detail summary::-webkit-details-marker { display: none; }
+.prom-detail[open] summary svg { transform: rotate(180deg); }
+.prom-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 18px 8px 6px; }
+.prom-done h3 { margin: 6px 0 0; }
+.prom-done p { max-width: 440px; margin: 0; }
+.prom-done-ic { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: var(--ok); background: var(--ok-soft); animation: prom-pop .35s ease-out; }
+@keyframes prom-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (max-width: 640px) { .prom-offer { flex-direction: column; } .prom-flow-arrow { display: none; } }
+.help-setup { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--accent); background: var(--accent-soft); }

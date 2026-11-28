@@ -446,6 +446,8 @@ flowchart LR
 | 🤖 **Automod** | journal d'accès (+ base de localisation pour les pays) | règles « si… alors bannir » ; voir ci-dessous |
 | ✅ **Adresses validées** | journal d'accès | « Valider » une adresse ou un réseau (≤ /16) : plus marquée suspecte, plus d'alerte, **non bannissable** ; le réseau local l'est d'office |
 | 🙈 **Adresses masquées** | droit `security.ips.reveal` | sans lui, les adresses sont masquées **côté serveur** (`203.0.xxx.xxx`) partout ; on peut quand même bannir par une référence opaque |
+
+**Prometheus en un clic** : tant que Prometheus n'est pas branché, la Surveillance propose de l'installer (nœud principal, avec Docker, administrateur de la plateforme). Armadok crée un projet `prometheus` (`prom/prometheus:v2.55.1`, 15 jours de mesures, aucun port publié) sur le réseau de Traefik et sur celui d'Armadok, active les métriques dans la commande de Traefik (une seule relance, sautée si elles y sont déjà), enregistre `http://prometheus:9090` dans *Ce nœud*, puis vérifie qu'il lit Traefik. Un Prometheus existant est réutilisé. « Non merci » ne la repropose plus ; le même bouton reste dans l'aide (*Métriques et alertes : Prometheus*) et dans *Ce nœud*.
 | 🚫 **Bannissement** | rien | une règle Traefik `ClientIP(...)` de haute priorité → **403** sur tous les sites du nœud (HTTP et HTTPS) ; durée **modifiable**, expiration automatique ; vérifié sur Traefik 3.7 |
 
 <details>

@@ -12,6 +12,7 @@ import { CONN, NodeAvatar } from '../components/NodeSwitcher.jsx'
 import WorkerSetup from '../components/WorkerSetup.jsx'
 import ActivityFeed from '../components/ActivityFeed.jsx'
 import { fmtDate } from '../lib/util.js'
+import { PromSetupButton } from '../components/PrometheusSetup.jsx'
 
 const RANK = { viewer: 1, custom: 1, editor: 2, admin: 3, owner: 4 }
 
@@ -169,7 +170,8 @@ function Observability({ node, platformAdmin }) {
         ? <Field label="Adresse de Prometheus" help="Active les métriques et les alertes. Ex : http://prometheus:9090 (réseau Docker partagé).">
           <div className="row"><input className="input mono grow" value={promVal} onChange={(e) => setProm(e.target.value)} placeholder="http://prometheus:9090" />
             <Btn disabled={prom === null || prom === c.prometheusUrl} onClick={() => put({ prometheusUrl: prom.trim() }, prom.trim() ? 'Prometheus branché' : 'Prometheus débranché')}>Enregistrer</Btn>
-            <Btn disabled={!c.prometheusUrl} onClick={test}>Tester</Btn></div></Field>
+            <Btn disabled={!c.prometheusUrl} onClick={test}>Tester</Btn></div>
+          {!c.prometheusUrl && c.kind === 'local' && <div className="row wrap" style={{ gap: 8, marginTop: 8 }}><span className="muted small">Pas encore de Prometheus ?</span><PromSetupButton label="L'installer pour moi" /></div>}</Field>
         : <div className="muted small"><InfoIcon size={13} style={{ verticalAlign: -2 }} /> {c.prometheusUrl ? `Prometheus : ${c.prometheusUrl}` : 'Prometheus n\'est pas branché.'} Seul un administrateur de la plateforme peut changer cette adresse.</div>}
       {platformAdmin && <Field label="Webhook des alertes" help={c.webhookSet ? 'Un webhook est défini (son adresse n\'est jamais ré-affichée). Collez-en une autre pour la remplacer.' : 'Reçoit un message JSON à chaque alerte déclenchée ou résolue (Discord, Slack, ntfy, Gotify, n8n…).'}>
         <div className="row"><input className="input mono grow" type="password" value={hook} onChange={(e) => setHook(e.target.value)} placeholder={c.webhookSet ? '•••••••• (défini)' : 'https://…'} autoComplete="off" />
