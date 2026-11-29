@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.19.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.18.0...v1.19.0) (2026-11-29)
+
+
+### Nouveautés
+
+* **2fa:** champ de code commun, propose d'activer la 2FA quand elle ne l'est pas ([7d23975](https://github.com/Dr-J-Watson/Armadok/commit/7d23975dd5909c231deeaba69455d8649c691d0d))
+* **droits:** droits dédiés au renommage d'un projet et de son dossier, interdits aux invités ([6a5f780](https://github.com/Dr-J-Watson/Armadok/commit/6a5f780a20724ea0af167b5e5939d4f7df3f36c0))
+* **liaisons:** équipes partagées et comptes invités ([cb7357f](https://github.com/Dr-J-Watson/Armadok/commit/cb7357fc7ff91cadf21edff4fe60a6f869f546d1))
+* **liaisons:** identité du hub, appairage à code unique et canal signé entre deux hubs ([d3c73d4](https://github.com/Dr-J-Watson/Armadok/commit/d3c73d4fb7e2c5d426a5ab4e3e2b062070e1fc7f))
+* **liaisons:** relais des requêtes et connexion directe des invités ([e1b092e](https://github.com/Dr-J-Watson/Armadok/commit/e1b092ed5992c05fb4ab8bc645f9b07adf7025a7))
+* **middlewares:** chaîne « to-all-sites » pour les middlewares de tous les sites, ordonnable depuis la page Middlewares, sans relancer Traefik ([ac5e330](https://github.com/Dr-J-Watson/Armadok/commit/ac5e33069a2bde2b0608c21fd03a2afef2d51dee))
+* **plugins:** catalogue de plugins Traefik avec installation guidée (CrowdSec, blocage par pays, fail2ban, Sablier) ([e1a7217](https://github.com/Dr-J-Watson/Armadok/commit/e1a7217e0218250ae2bba3793c107cfa6aaa4f1a))
+* **plugins:** formulaires dédiés et lisibles pour chaque plugin ([8e8dc57](https://github.com/Dr-J-Watson/Armadok/commit/8e8dc57b39069927d4a26ffa7464e18f222b7779))
+* **plugins:** guide d'installation pas à pas pour chaque plugin, et fiches dans l'aide ([4435173](https://github.com/Dr-J-Watson/Armadok/commit/44351730b0efd60a187aec3ad7a51d6349127b2d))
+* **projets:** renommer un projet (nom affiché et dossier) ([d7dfcf4](https://github.com/Dr-J-Watson/Armadok/commit/d7dfcf41d20398e43eb0ff9b24d234d1fb049ff0))
+* **projets:** renommer un projet (nom affiché et dossier) ([6195781](https://github.com/Dr-J-Watson/Armadok/commit/6195781e62a4a9215bd652671cec2db0dccf9c57))
+* **surveillance:** installer Prometheus en un clic (projet, métriques de Traefik, adresse branchée), proposé sur la Surveillance et toujours disponible dans l'aide ([fda47fd](https://github.com/Dr-J-Watson/Armadok/commit/fda47fdb7f8527fcd818a49cb432c58e0a05901e))
+
+
+### Corrections
+
+* **plugins:** bouton « Protéger tous les sites » directement dans le guide, textes sans renvoi ([4a13246](https://github.com/Dr-J-Watson/Armadok/commit/4a13246aa657db4ef037873d09cd4e1611ac5f97))
+* **plugins:** le guide reste visible tant qu'une étape d'installation manque, et indique l'étape suivante ([5e0a0d6](https://github.com/Dr-J-Watson/Armadok/commit/5e0a0d67e213564a6177e770d9f56126a0926d38))
+* **plugins:** un middleware sur tous les sites apparaît comme utilisé partout et ne peut pas être désactivé ([92624fc](https://github.com/Dr-J-Watson/Armadok/commit/92624fc7a6c5c5772fbe30f5f2addef84e6cffb2))
+* **projets:** l'historique des fichiers suit le dossier renommé ([21c70c7](https://github.com/Dr-J-Watson/Armadok/commit/21c70c714cd34c3d454c21e0b96244cea8aaa6f3))
+
 ## [1.18.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.17.0...v1.18.0) (2026-11-25)
 
 
