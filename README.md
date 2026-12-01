@@ -490,7 +490,7 @@ Des règles du type *« si le pays est… / l'adresse est suspecte / type d'atta
 
 - **5 modèles** prêts à l'emploi, jusqu'à 30 règles par nœud.
 - **Observation d'abord** : la règle journalise ce qu'elle *aurait* banni, sans rien bloquer. Un aperçu montre l'effet avant d'enregistrer.
-- Garde-fous : **25 adresses au plus par passe**, jamais le réseau local ni une adresse validée, jamais une adresse qui porte une **part énorme du trafic** (proxy ou CDN), mêmes limites que les bannissements manuels. Une adresse dont le pays est inconnu n'est **jamais** bannie par une condition de pays.
+- Garde-fous : **50 nouvelles adresses au plus par passe** (une passe toutes les 15 secondes), jamais le réseau local ni une adresse validée, jamais une adresse qui porte une **part énorme du trafic** (proxy ou CDN), mêmes limites que les bannissements manuels. Une adresse dont le pays est inconnu n'est **jamais** bannie par une condition de pays.
 - « **Bannir ce pays** » depuis la carte ou la fiche d'une adresse crée la règle pour vous.
 
 </details>

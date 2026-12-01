@@ -15,8 +15,8 @@ from . import accesslog, bans, db, geo
 from .events import publish
 
 MAX_RULES = 30
-MAX_PER_RUN = 25
-EVERY = 30   # secondes entre deux passes
+MAX_PER_RUN = 50
+EVERY = 15   # secondes entre deux passes
 WINDOW_DAYS = 1
 KEEP_LOG_DAYS = 30
 ATTACK_KINDS = ("leak", "sensitive_file", "cms_probe", "traversal", "sqli", "xss", "rce", "scanner_ua", "bruteforce", "enumeration", "flood")

@@ -87,7 +87,7 @@ function RuleModal({ init, kinds, geoOk, reveal, onClose }) {
           <h3>Alors…</h3>
           <Seg2 value={mode} onChange={setMode} options={[['observe', 'Observer seulement (recommandé au début)'], ['block', 'Bannir réellement']]} />
           {mode === 'block' && <div className="row" style={{ gap: 8 }}><span>Bannir pendant</span><select className="select" style={{ width: 'auto' }} value={hours} onChange={(e) => setHours(e.target.value)}>{HOURS.map((h) => <option key={h.l} value={h.v}>{h.l}</option>)}</select></div>}
-          <div className="muted small">{mode === 'observe' ? 'La règle ne bannit rien : elle note dans le journal ci-dessous ce qu\'elle AURAIT banni. Quand la liste vous convient, passez en « Bannir réellement ».' : 'Les adresses visées reçoivent une erreur 403 sur tous les sites de ce nœud (comme un bannissement manuel). Au plus 25 adresses par passe : au-delà, la règle se suspend d\'elle-même.'}</div>
+          <div className="muted small">{mode === 'observe' ? 'La règle ne bannit rien : elle note dans le journal ci-dessous ce qu\'elle AURAIT banni. Quand la liste vous convient, passez en « Bannir réellement ».' : 'Les adresses visées reçoivent une erreur 403 sur tous les sites de ce nœud (comme un bannissement manuel). Au plus 50 nouvelles adresses par passe (toutes les 15 secondes) : au-delà, la règle se suspend d\'elle-même.'}</div>
           {mode === 'block' && Object.keys(conditions).length === 1 && conditions.country?.mode === 'not_in' && <div className="banner err" style={{ margin: 0 }}><AlertTriangle size={16} /> Cette règle bannit <b>tous</b> les visiteurs hors des pays choisis (y compris un service externe, un client en voyage). Vérifiez bien l'aperçu.</div>}
         </div>
 
