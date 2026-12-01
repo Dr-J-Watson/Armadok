@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.19.0...v1.20.0) (2026-12-01)
+
+
+### Nouveautés
+
+* **bannies:** une seule liste avec les décisions de l'agent CrowdSec, sélection multiple (Maj + clic pour une plage) et levée de plusieurs bannissements d'un coup ([2a961d3](https://github.com/Dr-J-Watson/Armadok/commit/2a961d37fa49aa41b1894f725c63056296da0d85))
+
 ## [1.19.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.18.0...v1.19.0) (2026-11-29)
 
 
