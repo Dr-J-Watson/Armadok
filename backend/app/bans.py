@@ -288,6 +288,22 @@ def remove(node: dict, store, bid: int) -> str | None:
     return r["ip"]
 
 
+def remove_many(node: dict, store, ids: list[int]) -> list[str]:
+    """Lève plusieurs bannissements d'un coup : les règles de Traefik (ou les décisions de CrowdSec) ne sont réécrites qu'une fois. Renvoie les adresses levées."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    rows = db.rows(f"SELECT id, ip FROM ip_bans WHERE node_id=? AND id IN ({marks})", (node["id"], *ids))
+    if not rows:
+        return []
+    found = [r["id"] for r in rows]
+    db.run(f"DELETE FROM ip_bans WHERE node_id=? AND id IN ({','.join('?' * len(found))})", (node["id"], *found))
+    sync(node, store)
+    publish("security", node["id"])
+    return [r["ip"] for r in rows]
+
+
 def expire() -> int:
     """Retire les bannissements arrivés à échéance, sur chaque nœud concerné. Renvoie le nombre retiré."""
     from .nodes import node_out, store_for

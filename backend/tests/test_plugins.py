@@ -320,3 +320,16 @@ def test_global_middleware_shows_as_used_and_cannot_be_paused(root):
     assert r.status_code == 409 and "tous les sites" in r.json()["detail"]
     tp.set_setting(nid, "globals", [])
     client.delete("/api/traefik/item?proto=http&kind=middlewares&name=banip-test", headers=h)
+
+
+def test_several_crowdsec_decisions_are_lifted_at_once(root, monkeypatch):
+    h, nid = root
+    calls = []
+    monkeypatch.setattr(tp, "node_op", lambda node, op, a=None: calls.append((a or {}).get("ip")) or {"ok": True})
+    tp.set_setting(nid, "crowdsec", {"bans": True, "container": "crowdsec"})
+    client.post("/api/obs/bans", headers=h, json={"ip": "45.66.77.93", "hours": 2})
+    calls.clear()
+    r = client.post("/api/plugins/crowdsec/lift", headers=h, json={"ips": ["45.66.77.94", "45.66.77.95", "45.66.77.93", "45.66.77.94"]})
+    assert r.status_code == 200 and r.json()["lifted"] == 2 and r.json()["failed"] == 1     # celui d'Armadok est laissé à sa propre liste ; doublon ignoré
+    assert calls == ["45.66.77.94", "45.66.77.95"]
+    assert client.post("/api/plugins/crowdsec/lift", headers=h, json={}).status_code == 422

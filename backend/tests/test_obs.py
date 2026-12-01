@@ -340,6 +340,22 @@ def test_ban_duration_can_be_edited(world):
     client.delete(f"/api/obs/bans/{b['id']}", headers=root)
 
 
+def test_several_bans_are_lifted_at_once(world):
+    root = world["root"]
+    ips = ["45.66.77.1", "45.66.77.2", "45.66.77.3"]
+    ids = [client.post("/api/obs/bans", headers=root, json={"ip": ip, "hours": 1}).json()["id"] for ip in ips]
+    assert client.post("/api/obs/bans/lift", headers=world["aud"], json={"ids": ids[:2]}).status_code == 403    # droit de bannir requis
+    r = client.post("/api/obs/bans/lift", headers=root, json={"ids": [*ids[:2], 99999]})                       # un identifiant disparu est ignoré
+    assert r.status_code == 200 and r.json() == {"lifted": 2}
+    left = {b["id"] for b in client.get("/api/obs/bans", headers=root).json()["bans"]}
+    assert ids[2] in left and not left & set(ids[:2])
+    rules = (Path(settings.dynamic_dir) / "zz-webui-bans.yml").read_text()
+    assert "45.66.77.3" in rules and "45.66.77.1" not in rules and "45.66.77.2" not in rules
+    assert client.post("/api/obs/bans/lift", headers=root, json={"ids": ids[:2]}).status_code == 404
+    assert client.post("/api/obs/bans/lift", headers=root, json={"ids": []}).status_code == 422
+    client.delete(f"/api/obs/bans/{ids[2]}", headers=root)
+
+
 # ---------- bannissements ----------
 def test_ban_rules_safeguards_and_traefik_file(world):
     root, nid = world["root"], world["nid"]

@@ -69,6 +69,7 @@ table.t { width: 100%; border-collapse: collapse; }
 .t td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .t tr:last-child td { border-bottom: 0; }
 .t tbody tr:hover { background: var(--panel2); } .t tr.click { cursor: pointer; }
+.t tbody tr.selected { background: color-mix(in srgb, var(--accent) 9%, transparent); } .t tbody tr.selected:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .t td.actions { text-align: right; white-space: nowrap; } .t .ellipsis { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { padding: 50px 20px; text-align: center; color: var(--muted); }
 

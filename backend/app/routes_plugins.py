@@ -110,20 +110,36 @@ def crowdsec_decisions(ctx: NodeCtx = Depends(_cap("security.view"))):
 
 
 class LiftBody(BaseModel):
-    ip: str = Field(min_length=2, max_length=60)
+    ip: str | None = Field(default=None, min_length=2, max_length=60)
+    ips: list[str] = Field(default_factory=list, max_length=1000)   # plusieurs décisions d'un coup (sélection dans la liste)
 
 
 @router.post("/crowdsec/lift")
 def crowdsec_lift(body: LiftBody, ctx: NodeCtx = Depends(_cap("security.ban"))):
-    """Lève une décision de l'agent (une détection de CrowdSec) : demande de voir les adresses en clair."""
+    """Lève une ou plusieurs décisions de l'agent (détections de CrowdSec) : demande de voir les adresses en clair."""
     ctx.need("security.ips.reveal")
     from . import db
-    if db.one("SELECT 1 FROM ip_bans WHERE node_id=? AND ip=?", (ctx.id, body.ip)):
+    ips = list(dict.fromkeys([*([body.ip] if body.ip else []), *body.ips]))
+    if not ips or any(not 2 <= len(i) <= 60 for i in ips):
+        raise HTTPException(422, "Adresse manquante ou invalide")
+    if len(ips) == 1 and db.one("SELECT 1 FROM ip_bans WHERE node_id=? AND ip=?", (ctx.id, ips[0])):
         raise HTTPException(409, "C'est un bannissement d'Armadok : levez-le dans la liste des adresses bannies")
     cfg = tp.crowdsec_settings(ctx.id)
-    _do(tp.node_op, ctx.node, "d_crowdsec", {"container": cfg["container"], "action": "delete", "ip": body.ip})
-    ctx.audit("ip.unban", f"{body.ip} (décision CrowdSec)")
-    return {"ok": True}
+    done, failed = [], []
+    for ip in ips:
+        if db.one("SELECT 1 FROM ip_bans WHERE node_id=? AND ip=?", (ctx.id, ip)):   # un bannissement d'Armadok se lève par sa propre liste
+            failed.append(ip)
+            continue
+        try:
+            _do(tp.node_op, ctx.node, "d_crowdsec", {"container": cfg["container"], "action": "delete", "ip": ip})
+            done.append(ip)
+        except HTTPException:
+            if len(ips) == 1:
+                raise
+            failed.append(ip)
+    if done:
+        ctx.audit("ip.unban", f"{', '.join(done[:20])}{f' … (+{len(done) - 20})' if len(done) > 20 else ''} (décision{'s' if len(done) > 1 else ''} CrowdSec)")
+    return {"ok": True, "lifted": len(done), "failed": len(failed)}
 
 
 class CountryBody(BaseModel):

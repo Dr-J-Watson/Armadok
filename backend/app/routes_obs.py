@@ -617,3 +617,22 @@ def del_ban(bid: int, ctx: NodeCtx = Depends(node_cap("security.ban"))):
         raise HTTPException(404, "Bannissement introuvable")
     ctx.audit("ip.unban", ip)
     return {"ok": True}
+
+
+class LiftManyBody(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=5000)
+
+
+@router.post("/bans/lift")
+def lift_bans(body: LiftManyBody, ctx: NodeCtx = Depends(node_cap("security.ban"))):
+    """Lève plusieurs bannissements en une fois (sélection dans la liste) : une seule réécriture des règles."""
+    from .nodes import node_out
+    try:
+        ips = bans.remove_many(node_out(_row(ctx)), ctx.store, body.ids)
+    except StoreError as e:
+        raise HTTPException(e.status, f"Impossible d'écrire les règles dans Traefik : {e}")
+    if not ips:
+        raise HTTPException(404, "Aucun de ces bannissements n'existe encore")
+    shown = ips if ctx.can("security.ips.reveal") else [accesslog.mask_ip(i.split("/")[0]) for i in ips]
+    ctx.audit("ip.unban", f"{len(ips)} adresse(s) : " + ", ".join(shown[:20]) + (f" … (+{len(ips) - 20})" if len(ips) > 20 else ""))
+    return {"lifted": len(ips)}

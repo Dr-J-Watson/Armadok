@@ -19,7 +19,7 @@ import { usePersist } from '../lib/persist.js'
 import { downloadCsv } from '../lib/csv.js'
 import { useGo } from '../lib/nav.js'
 import { useOverview } from './Traefik.jsx'
-import CrowdsecBans from '../components/CrowdsecDecisions.jsx'
+import CrowdsecBans, { useCrowdsecDecisions } from '../components/CrowdsecDecisions.jsx'
 import { usePlugins } from '../components/PluginsPanel.jsx'
 
 const CLASS_COLOR = { '2xx': 'var(--ok)', '3xx': 'var(--info)', '4xx': 'var(--warn)', '5xx': 'var(--err)' }
@@ -484,39 +484,98 @@ function BanLimit({ d }) {
   )
 }
 
+// Une seule liste : les bannissements d'Armadok (à la main, automod) et, quand CrowdSec gère les bannissements, ce que son agent a décidé de lui-même.
 function Bans({ f }) {
   const { toast, confirm } = useUi(); const qc = useQueryClient(); const [add, setAdd] = useState(false); const [editBan, setEditBan] = useState(null)
   const q = useQuery({ queryKey: ['obs-bans'], queryFn: () => api.get('/obs/bans'), refetchInterval: 60000 })
-  const [bs, setBs] = useState('')
+  const cs = useCrowdsecDecisions()
+  const [bs, setBs] = useState(''); const [src, setSrc] = useState('all')
+  const [sel, setSel] = useState(() => new Set()); const [anchor, setAnchor] = useState(null); const [lifting, setLifting] = useState(false)
+  const own = (q.data?.bans || []).map((b) => ({ key: `a:${b.id}`, kind: 'armadok', id: b.id, ip: b.ip, reason: b.reason, by: b.created_by, created: b.created_at, attempts: b.attempts, last: b.last_attempt, expires: b.expires_at, geo: b.geo, raw: b }))
+  const all = [...own, ...cs.rows]
   const needle = bs.trim().toLowerCase()
-  const shown = (q.data?.bans || []).filter((b) => !needle || [b.ip, b.reason, b.created_by, b.geo?.city, b.geo?.countryName, fmtDate(b.created_at * 1000)].some((x) => x && String(x).toLowerCase().includes(needle)))
-  const { rows: sortedBans, th } = useSort(shown, { key: 'created', dir: -1 }, { ip: (b) => b.ip, reason: (b) => b.reason || '', by: (b) => b.created_by, created: (b) => b.created_at, attempts: (b) => b.attempts, until: (b) => b.expires_at || Infinity })
-  const del = useMutation({ mutationFn: (id) => api.del(`/obs/bans/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ['obs-bans'] }); qc.invalidateQueries({ queryKey: ['obs-ips'] }); toast('Bannissement levé') }, onError: (e) => toast(e.message, 'err') })
+  const shown = all.filter((r) => (src === 'all' || r.kind === src) && (!needle || [r.ip, r.reason, r.by, r.origin, r.kind === 'crowdsec' ? 'crowdsec' : '', r.country, r.geo?.city, r.geo?.countryName, r.created ? fmtDate(r.created * 1000) : ''].some((x) => x && String(x).toLowerCase().includes(needle))))
+  const { rows: sorted, th } = useSort(shown, { key: 'created', dir: -1 }, { ip: (r) => r.ip, reason: (r) => r.reason || '', by: (r) => (r.kind === 'crowdsec' ? `~crowdsec ${r.origin}` : r.by), created: (r) => r.created || 0, attempts: (r) => r.attempts ?? -1, until: (r) => r.expires || Infinity })
+  const canArm = !!q.data?.canBan
+  const selectable = (r) => (r.kind === 'armadok' ? canArm : cs.canLift)
+  const anySelectable = canArm || cs.canLift
+  const live = new Map(all.map((r) => [r.key, r]))
+  const chosen = [...sel].map((k) => live.get(k)).filter(Boolean)   // un bannissement expiré entre-temps sort de la sélection
+  const pickable = sorted.filter(selectable)
+  // clic = (dé)coche ; Maj + clic = toute la plage entre la dernière case cliquée et celle-ci
+  const pick = (e, r) => {
+    const i = pickable.findIndex((x) => x.key === r.key)
+    setSel((o) => {
+      const n = new Set(o)
+      if (e.shiftKey && anchor !== null && pickable[anchor]) {
+        const on = !o.has(r.key); const [lo, hi] = [Math.min(anchor, i), Math.max(anchor, i)]
+        for (let k = lo; k <= hi; k++) { if (on) n.add(pickable[k].key); else n.delete(pickable[k].key) }
+      } else if (n.has(r.key)) n.delete(r.key); else n.add(r.key)
+      return n
+    })
+    setAnchor(i)
+  }
+  const clear = () => { setSel(new Set()); setAnchor(null) }
+  const allShown = pickable.length > 0 && pickable.every((r) => sel.has(r.key))
+  const inv = () => { for (const k of ['obs-bans', 'obs-ips', 'features', 'crowdsec-decisions']) qc.invalidateQueries({ queryKey: [k] }) }
+  const lift = async (rows) => {
+    const n = rows.length; const one = n === 1 ? rows[0] : null
+    const perma = rows.filter((r) => r.kind === 'armadok' && !r.expires).length
+    const agent = rows.filter((r) => r.kind === 'crowdsec').length
+    const notes = [perma && `Dont ${perma} bannissement${perma > 1 ? 's' : ''} définitif${perma > 1 ? 's' : ''}.`, agent && `L'agent CrowdSec pourra reprendre ${agent > 1 ? 'ses décisions' : 'sa décision'} s'il détecte de nouveau un comportement suspect.`].filter(Boolean)
+    if (!(await confirm({ title: one ? `Lever le bannissement de ${one.ip} ?` : `Lever ${n} bannissements ?`, message: `${n > 1 ? 'Ces adresses pourront' : 'L\'adresse pourra'} de nouveau accéder aux sites de ce nœud.${notes.length ? ' ' + notes.join(' ') : ''}`, confirmLabel: n > 1 ? `Lever les ${n}` : 'Lever', danger: n > 1 }))) return
+    setLifting(true)
+    let done = 0; const errs = []
+    const ids = rows.filter((r) => r.kind === 'armadok').map((r) => r.id)
+    const ips = rows.filter((r) => r.kind === 'crowdsec').map((r) => r.ip)
+    try { if (ids.length) done += (await api.post('/obs/bans/lift', { ids })).lifted } catch (e) { errs.push(e.message) }
+    try { if (ips.length) { const r = await api.post('/plugins/crowdsec/lift', { ips }); done += r.lifted; if (r.failed) errs.push(`${r.failed} décision${r.failed > 1 ? 's' : ''} CrowdSec non levée${r.failed > 1 ? 's' : ''}`) } } catch (e) { errs.push(e.message) }
+    setLifting(false); inv()
+    setSel((o) => { const n2 = new Set(o); rows.forEach((r) => n2.delete(r.key)); return n2 }); setAnchor(null)
+    if (done) toast(`${done} bannissement${done > 1 ? 's' : ''} levé${done > 1 ? 's' : ''}`, 'ok')
+    if (errs.length) toast(errs.join(' · '), 'err')
+  }
   if (q.isLoading) return <Loading />
   if (q.error) return <div className="banner err">{q.error.message}</div>
-  const unban = async (b) => { if (await confirm({ title: `Lever le bannissement de ${b.ip} ?`, message: 'L\'adresse pourra de nouveau accéder aux sites de ce nœud.', confirmLabel: 'Lever' })) del.mutate(b.id) }
   const st = q.data.stats
   const top = st.countries[0]
-  const cards = st.total ? [
-    ['Adresses bannies', st.total, `${st.permanent} définitive${st.permanent > 1 ? 's' : ''} · ${st.temporary} temporaire${st.temporary > 1 ? 's' : ''}${st.networks ? ` · ${st.networks} réseau${st.networks > 1 ? 'x' : ''}` : ''}`],
+  const agentN = cs.rows.length
+  const cards = st.total || agentN ? [
+    ['Adresses bannies', st.total + agentN, [`${st.permanent} définitive${st.permanent > 1 ? 's' : ''} · ${st.temporary} temporaire${st.temporary > 1 ? 's' : ''}${st.networks ? ` · ${st.networks} réseau${st.networks > 1 ? 'x' : ''}` : ''}`, agentN ? `dont ${agentN} par l'agent CrowdSec` : ''].filter(Boolean).join(' · ')],
     ['Pays le plus banni', top ? top.name : '—', top ? `${top.n} adresse${top.n > 1 ? 's' : ''}${st.countryCount > 1 ? ` · ${st.countryCount} pays au total` : ''}` : 'pays inconnu (base GeoIP absente ?)'],
     ['Tentatives bloquées', fmtNum(st.attempts), st.busiest ? `la plus insistante : ${st.busiest.attempts} requêtes` : 'depuis les bannissements'],
-    ['Ajoutées en 24 h', st.last24h, st.automod ? `dont ${st.automod} par l\'automod` : 'aucune par l\'automod'],
-    ['Expirent sous 24 h', st.expiring24h, st.topAuthor ? `plus actif : ${st.topAuthor.name} (${st.topAuthor.n})` : ''],
+    ['Ajoutées en 24 h', st.last24h, st.automod ? `dont ${st.automod} par l'automod` : 'aucune par l\'automod'],
+    ['Expirent sous 24 h', st.expiring24h + cs.rows.filter((r) => r.expires && r.expires - Date.now() / 1000 < 86400).length, st.topAuthor ? `plus actif : ${st.topAuthor.name} (${st.topAuthor.n})` : ''],
   ] : []
+  const cols = 7 + (anySelectable ? 1 : 0)
+  const csv = () => downloadCsv('adresses-bannies.csv', ['Adresse', 'Source', 'Raison', 'Par', 'Depuis', 'Jusqu\'au'], all.map((r) => [r.ip, r.kind === 'crowdsec' ? 'CrowdSec' : 'Armadok', r.reason || '', r.kind === 'crowdsec' ? r.origin : r.by, r.created ? new Date(r.created * 1000).toISOString() : '', r.expires ? new Date(r.expires * 1000).toISOString() : 'définitif']))
   return (
     <div className="col">
       <BanLimit d={q.data} />
-      <CrowdsecBans />
+      <CrowdsecBans error={cs.error} count={agentN} />
       {cards.length > 0 && <div className="grid stats">{cards.map(([l, v, s]) => <div key={l} className="card stat static"><div className="muted">{l}</div><b>{v}</b><div className="sub">{s}</div></div>)}</div>}
       {st.countries.length > 1 && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><span className="muted small">Par pays :</span>{st.countries.map((c) => <Badge key={c.code}>{c.name} · {c.n}</Badge>)}</div>}
-      <div className="row"><SearchBox value={bs} onChange={setBs} placeholder="Adresse, raison, auteur, pays, date…" /><div className="muted grow">{q.data.backend === 'crowdsec' ? <>Une adresse bannie est bloquée sur tous les sites de ce nœud par CrowdSec (décision de l'agent, appliquée par le middleware placé sur tous les sites).</> : <>Une adresse bannie reçoit une erreur 403 sur tous les sites de ce nœud (règle Traefik, fichier <code>zz-webui-bans.yml</code>). Derrière un autre proxy (Cloudflare…), Traefik voit l'adresse du proxy.</>}</div>
-        {q.data.bans.length > 0 && <Btn small kind="ghost" title="Télécharger la liste (CSV)" onClick={() => downloadCsv('adresses-bannies.csv', ['Adresse', 'Raison', 'Par', 'Depuis', 'Jusqu\'au'], q.data.bans.map((b) => [b.ip, b.reason || '', b.created_by, new Date(b.created_at * 1000).toISOString(), b.expires_at ? new Date(b.expires_at * 1000).toISOString() : 'définitif']))}><FileDown size={14} /> CSV</Btn>}{f.bans.manage && f.ips.reveal && <Btn kind="primary" onClick={() => setAdd(true)}><Ban size={14} /> Bannir une adresse</Btn>}</div>
-      {q.data.bans.length === 0 ? <div className="card"><Empty><Ban size={28} /><div>Aucune adresse bannie.</div>{f.bans.manage && f.ips.reveal && <Btn kind="primary" style={{ marginTop: 10 }} onClick={() => setAdd(true)}><Ban size={14} /> Bannir une adresse</Btn>}</Empty></div> : (
-        <div className="card flush"><table className="t"><thead><tr><th>{th('ip', 'Adresse')}</th><th>{th('reason', 'Raison')}</th><th>{th('by', 'Par')}</th><th>{th('created', 'Banni le')}</th><th>{th('attempts', 'Tentatives')}</th><th>{th('until', "Jusqu'au")}</th><th /></tr></thead><tbody>
-          {sortedBans.length === 0 && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center' }}>Aucun bannissement ne correspond à « {bs} ».</td></tr>}
-          {sortedBans.map((b) => <tr key={b.id}><td className="mono"><Copyable text={b.ip}><b>{b.ip}</b></Copyable>{b.geo && <div className="muted small">{[b.geo.city, b.geo.countryName].filter(Boolean).join(', ')}</div>}</td><td>{b.reason || <span className="muted">—</span>}</td><td className="muted">{b.created_by.startsWith('automod:') ? <Badge kind="info"><Bot size={11} /> automod</Badge> : b.created_by}</td><td className="small" title={ago(b.created_at)}>{fmtDate(b.created_at * 1000)}<div className="muted small">{ago(b.created_at)}</div></td><td className="small">{b.attempts == null ? <span className="muted" title="Réseau : les requêtes de ses adresses ne sont pas comptées une à une">—</span> : b.attempts ? <span title={`Dernière : ${ago(b.last_attempt)}`}>{fmtNum(b.attempts)}</span> : <span className="muted">0</span>}</td><td className="small">{b.expires_at ? <span title={fmtDate(b.expires_at * 1000)}>{inFuture(b.expires_at)}<div className="muted small">{fmtDate(b.expires_at * 1000)}</div></span> : <Badge kind="err">définitif</Badge>}</td>
-            <td className="actions">{q.data.canBan && <><Btn small kind="ghost" title="Changer la durée" onClick={() => setEditBan(b)}><Pencil size={13} /> Durée</Btn><Btn small kind="ghost" onClick={() => unban(b)}><Trash2 size={13} /> Lever</Btn></>}</td></tr>)}</tbody></table></div>)}
+      <div className="row wrap"><SearchBox value={bs} onChange={setBs} placeholder="Adresse, raison, auteur, pays, date…" />
+        {agentN > 0 && <Seg options={[{ id: 'all', label: `Toutes (${all.length})` }, { id: 'armadok', label: `Armadok (${own.length})`, hint: 'À la main ou par l\'automod' }, { id: 'crowdsec', label: `CrowdSec (${agentN})`, hint: 'Détectées par l\'agent CrowdSec lui-même' }]} value={src} onChange={(v) => { setSrc(v); setAnchor(null) }} />}
+        <div className="muted grow small">{q.data.backend === 'crowdsec' ? <>Une adresse bannie est bloquée sur tous les sites de ce nœud par CrowdSec (décision de l'agent, appliquée par le middleware placé sur tous les sites).</> : <>Une adresse bannie reçoit une erreur 403 sur tous les sites de ce nœud (règle Traefik, fichier <code>zz-webui-bans.yml</code>). Derrière un autre proxy (Cloudflare…), Traefik voit l'adresse du proxy.</>}</div>
+        {all.length > 0 && <Btn small kind="ghost" title="Télécharger la liste (CSV)" onClick={csv}><FileDown size={14} /> CSV</Btn>}{f.bans.manage && f.ips.reveal && <Btn kind="primary" onClick={() => setAdd(true)}><Ban size={14} /> Bannir une adresse</Btn>}</div>
+      {all.length === 0 ? <div className="card"><Empty><Ban size={28} /><div>Aucune adresse bannie.</div>{f.bans.manage && f.ips.reveal && <Btn kind="primary" style={{ marginTop: 10 }} onClick={() => setAdd(true)}><Ban size={14} /> Bannir une adresse</Btn>}</Empty></div> : (
+        <div className="card flush"><table className="t"><thead><tr>{anySelectable && <th style={{ width: 30 }}><input type="checkbox" title="Tout sélectionner (les bannissements affichés)" checked={allShown} onChange={(e) => { const on = e.target.checked; setSel((o) => { const n = new Set(o); pickable.forEach((r) => (on ? n.add(r.key) : n.delete(r.key))); return n }); setAnchor(null) }} /></th>}<th>{th('ip', 'Adresse')}</th><th>{th('reason', 'Raison')}</th><th>{th('by', 'Par')}</th><th>{th('created', 'Banni le')}</th><th>{th('attempts', 'Tentatives')}</th><th>{th('until', "Jusqu'au")}</th><th /></tr></thead><tbody>
+          {sorted.length === 0 && <tr><td colSpan={cols} className="muted" style={{ textAlign: 'center' }}>Aucun bannissement ne correspond{bs ? <> à « {bs} »</> : ' à ce filtre'}.</td></tr>}
+          {sorted.map((r) => {
+            const can = selectable(r)
+            return <tr key={r.key} className={sel.has(r.key) ? 'selected' : undefined}>
+              {anySelectable && <td onClick={(e) => { if (can) pick(e, r) }} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} style={{ cursor: can ? 'pointer' : 'default', userSelect: 'none' }} title={can ? 'Maj + clic : sélectionne une plage' : undefined}>{can && <input type="checkbox" checked={sel.has(r.key)} readOnly style={{ pointerEvents: 'none' }} />}</td>}
+              <td className="mono"><Copyable text={r.ip}><b>{r.ip}</b></Copyable>{r.geo ? <div className="muted small">{[r.geo.city, r.geo.countryName].filter(Boolean).join(', ')}</div> : r.country ? <div className="muted small">{r.country}</div> : null}</td>
+              <td className={r.kind === 'crowdsec' ? 'muted small' : undefined}>{r.reason || <span className="muted">—</span>}</td>
+              <td className="muted">{r.kind === 'crowdsec' ? <span title={`Décision de l'agent CrowdSec : ${r.origin}`}><Badge kind="warn"><ShieldAlert size={11} /> CrowdSec</Badge><div className="small">{r.origin}</div></span> : r.by.startsWith('automod:') ? <Badge kind="info"><Bot size={11} /> automod</Badge> : r.by}</td>
+              <td className="small">{r.created ? <span title={ago(r.created)}>{fmtDate(r.created * 1000)}<div className="muted small">{ago(r.created)}</div></span> : <span className="muted" title="CrowdSec ne donne pas la date de ses décisions">—</span>}</td>
+              <td className="small">{r.kind === 'crowdsec' ? <span className="muted" title="Comptées par CrowdSec, pas par Armadok">—</span> : r.attempts == null ? <span className="muted" title="Réseau : les requêtes de ses adresses ne sont pas comptées une à une">—</span> : r.attempts ? <span title={`Dernière : ${ago(r.last)}`}>{fmtNum(r.attempts)}</span> : <span className="muted">0</span>}</td>
+              <td className="small">{r.expires ? <span title={fmtDate(r.expires * 1000)}>{inFuture(r.expires)}<div className="muted small">{fmtDate(r.expires * 1000)}</div></span> : <Badge kind="err">définitif</Badge>}</td>
+              <td className="actions">{can && <>{r.kind === 'armadok' && <Btn small kind="ghost" title="Changer la durée" onClick={() => setEditBan(r.raw)}><Pencil size={13} /> Durée</Btn>}<Btn small kind="ghost" onClick={() => lift([r])}><Trash2 size={13} /> Lever</Btn></>}</td>
+            </tr>
+          })}</tbody></table></div>)}
+      {chosen.length > 0 && <div className="sel-bar"><b>{chosen.length} bannissement{chosen.length > 1 ? 's' : ''} sélectionné{chosen.length > 1 ? 's' : ''}</b>{chosen.length < all.filter(selectable).length && <Btn small kind="ghost" onClick={() => setSel(new Set(all.filter(selectable).map((r) => r.key)))}>Tout sélectionner ({all.filter(selectable).length})</Btn>}<Btn small kind="danger" className="right" busy={lifting} onClick={() => lift(chosen)}><Trash2 size={14} /> Lever</Btn><Btn small onClick={clear}>Désélectionner</Btn></div>}
       {add && <BanModal manual onClose={() => setAdd(false)} />}
       {editBan && <BanEditModal ban={editBan} onClose={() => setEditBan(null)} />}
     </div>
