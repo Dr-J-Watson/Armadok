@@ -110,7 +110,7 @@ def test_observe_then_block(world):
     client.delete(f"/api/obs/automod/{r['id']}", headers=h)
 
 
-def test_trusted_addresses_are_spared_and_limit_suspends_the_rule(world, monkeypatch):
+def test_trusted_addresses_are_spared(world):
     nid, h = world["nid"], world["h"]
     client.post("/api/obs/trusted", headers=h, json={"ip": "46.1.1.2", "note": "moi"})
     r = rule(h, name="Tous les RU", mode="block", conditions={"country": {"mode": "in", "codes": ["RU"]}}).json()
@@ -118,10 +118,38 @@ def test_trusted_addresses_are_spared_and_limit_suspends_the_rule(world, monkeyp
     assert "46.1.1.2" not in {b["ip"] for b in client.get("/api/obs/bans", headers=h).json()["bans"]}
     for b in client.get("/api/obs/bans", headers=h).json()["bans"]:
         client.delete(f"/api/obs/bans/{b['id']}", headers=h)
-    monkeypatch.setattr(automod, "MAX_PER_RUN", 0)                                                                  # garde-fou : trop d'adresses d'un coup
+    client.delete(f"/api/obs/automod/{r['id']}", headers=h)
+
+
+def _two_targets(h):
+    """Deux adresses visées (RU et CN), aucune bannie au départ."""
+    for b in client.get("/api/obs/bans", headers=h).json()["bans"]:
+        client.delete(f"/api/obs/bans/{b['id']}", headers=h)
+    return {"country": {"mode": "in", "codes": ["RU", "CN"]}}
+
+
+def test_limit_per_pass_continues_at_the_next_pass_by_default(world):
+    h = world["h"]
+    r = rule(h, name="Plafonnée", mode="block", conditions=_two_targets(h), per_run=1).json()
+    assert r["per_run"] == 1 and r["on_limit"] == "continue"                                                        # par défaut : on ne suspend plus
+    assert client.post("/api/obs/automod/run", headers=h).json()["matched"] == 1                                    # 1 seule à cette passe…
+    got = client.get("/api/obs/automod", headers=h).json()
+    assert got["rules"][0]["enabled"] is True and [x["action"] for x in got["log"]].count("paced") == 1
+    assert client.post("/api/obs/automod/run", headers=h).json()["matched"] == 1                                    # … la suivante à la passe d'après
+    assert len(client.get("/api/obs/bans", headers=h).json()["bans"]) == 2
+    up = client.put(f"/api/obs/automod/{r['id']}", headers=h, json={"name": "Plafonnée", "conditions": r["conditions"], "mode": "block", "hours": 24, "enabled": False})
+    assert up.json()["per_run"] == 1                                                                                # non renvoyé : le réglage est gardé
+    assert client.put(f"/api/obs/automod/{r['id']}", headers=h, json={**r, "per_run": 0}).status_code == 422
+    client.delete(f"/api/obs/automod/{r['id']}", headers=h)
+
+
+def test_limit_per_pass_can_suspend_the_rule(world):
+    h = world["h"]
+    r = rule(h, name="Stricte", mode="block", conditions=_two_targets(h), per_run=1, on_limit="suspend").json()
     client.post("/api/obs/automod/run", headers=h)
     got = client.get("/api/obs/automod", headers=h).json()
-    assert got["rules"][0]["enabled"] is False and any(x["action"] == "limit" for x in got["log"]) and client.get("/api/obs/bans", headers=h).json()["bans"] == []
+    assert got["rules"][0]["enabled"] is False and any(x["action"] == "limit" for x in got["log"])
+    assert len(client.get("/api/obs/bans", headers=h).json()["bans"]) == 1                                          # celle déjà bannie le reste
     client.delete(f"/api/obs/automod/{r['id']}", headers=h)
 
 

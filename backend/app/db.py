@@ -335,6 +335,7 @@ MIGRATIONS = {
     "image_checks": [("latest_tag", "TEXT NOT NULL DEFAULT ''"), ("notified_tag", "TEXT NOT NULL DEFAULT ''")],   # latest_tag : version plus récente trouvée au registre
     "projects": [("track_images", "INTEGER NOT NULL DEFAULT 0"), ("compose_files", "TEXT NOT NULL DEFAULT ''"), ("image_schedule", "TEXT NOT NULL DEFAULT ''"), ("image_last_run", "REAL"), ("folder_id", "INTEGER"), ("display_name", "TEXT NOT NULL DEFAULT ''")],   # folder_id : dossier d'organisation (vide = à la racine)   # image_schedule : planning JSON de la vérification (vide = le réglage par défaut)   # compose_files : liste JSON des fichiers compose choisis (vide = automatique)
     "project_folders": [("kind", "TEXT NOT NULL DEFAULT 'projects'")],   # projects | sites : ce que le dossier range
+    "automod_rules": [("per_run", "INTEGER NOT NULL DEFAULT 50"), ("on_limit", "TEXT NOT NULL DEFAULT 'continue'")],   # per_run : nouvelles adresses au plus par passe ; on_limit : continue (la suite à la passe suivante) | suspend
     "node_members": [("expires_at", "REAL")],  # accès temporaire : le membre perd son rôle à cette date
     "domain_access": [("types", "TEXT NOT NULL DEFAULT ''"), ("subs", "TEXT NOT NULL DEFAULT ''"), ("no_delete", "INTEGER NOT NULL DEFAULT 0"), ("expires_at", "REAL")],  # suppression douce : le nœud est invisible mais récupérable jusqu'à sa purge
 }

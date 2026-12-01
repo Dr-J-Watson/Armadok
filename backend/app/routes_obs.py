@@ -522,12 +522,14 @@ class RuleBody(BaseModel):
     mode: str = "observe"
     hours: float | None = Field(default=24, gt=0, le=24 * 365)
     enabled: bool = True
+    per_run: int | None = Field(default=None, ge=automod.PER_RUN_RANGE[0], le=automod.PER_RUN_RANGE[1])   # absent : le réglage actuel (50 pour une nouvelle règle)
+    on_limit: str | None = Field(default=None, pattern="^(continue|suspend)$")
 
 
 @router.get("/automod")
 def get_automod(ctx: NodeCtx = Depends(node_cap("security.view"))):
     return {"rules": automod.list_rules(ctx.id), "log": _present(ctx, automod.recent_log(ctx.id)), "canManage": ctx.can("security.automod"),
-            "geo": geo.status(), "attackKinds": [atk.describe(k) for k in automod.ATTACK_KINDS if k in atk.CATALOG], "max": automod.MAX_RULES, "maxPerRun": automod.MAX_PER_RUN,
+            "geo": geo.status(), "attackKinds": [atk.describe(k) for k in automod.ATTACK_KINDS if k in atk.CATALOG], "max": automod.MAX_RULES, "maxPerRun": automod.MAX_PER_RUN, "perRunRange": list(automod.PER_RUN_RANGE), "every": automod.EVERY,
             "available": accesslog.available(ctx.id)}
 
 
@@ -547,7 +549,7 @@ def preview_automod(body: dict, ctx: NodeCtx = Depends(node_cap("security.automo
 def create_rule(body: RuleBody, ctx: NodeCtx = Depends(node_cap("security.automod"))):
     _local_only(ctx)
     try:
-        r = automod.save_rule(ctx.id, None, body.name, body.conditions, body.mode, body.hours, body.enabled, ctx.p.username)
+        r = automod.save_rule(ctx.id, None, body.name, body.conditions, body.mode, body.hours, body.enabled, ctx.p.username, body.per_run, body.on_limit)
     except automod.AutomodError as e:
         raise HTTPException(e.status, str(e))
     ctx.audit("automod.create", f"{r['name']} · {r['mode']} · {', '.join(r['summary'])}")
@@ -558,7 +560,7 @@ def create_rule(body: RuleBody, ctx: NodeCtx = Depends(node_cap("security.automo
 def update_rule(rid: int, body: RuleBody, ctx: NodeCtx = Depends(node_cap("security.automod"))):
     _local_only(ctx)
     try:
-        r = automod.save_rule(ctx.id, rid, body.name, body.conditions, body.mode, body.hours, body.enabled, ctx.p.username)
+        r = automod.save_rule(ctx.id, rid, body.name, body.conditions, body.mode, body.hours, body.enabled, ctx.p.username, body.per_run, body.on_limit)
     except automod.AutomodError as e:
         raise HTTPException(e.status, str(e))
     ctx.audit("automod.update", f"{r['name']} · {r['mode']}{'' if r['enabled'] else ' · désactivée'}")

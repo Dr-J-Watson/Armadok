@@ -3,8 +3,8 @@
 Une règle = des conditions (toutes doivent être vraies) + une action (bannir pour X heures, ou définitivement) + un mode :
  - « observation » : la règle ne bannit rien, elle journalise ce qu'elle AURAIT banni (à utiliser d'abord, pour vérifier) ;
  - « blocage » : elle bannit réellement, via le mécanisme de bannissement habituel (règle Traefik, 403 partout).
-Garde-fous : jamais une adresse du réseau local ni une adresse validée, jamais une adresse déjà bannie, jamais plus de MAX_PER_RUN bannissements par
-passe et par règle (une règle trop large s'arrête d'elle-même et le dit), mêmes limites que les bannissements manuels. Une adresse dont le pays est
+Garde-fous : jamais une adresse du réseau local ni une adresse validée, jamais une adresse déjà bannie, jamais plus de « per_run » nouvelles adresses par
+passe et par règle (au-delà : la suite attend la passe suivante, ou la règle se suspend si on l'a choisi), mêmes limites que les bannissements manuels. Une adresse dont le pays est
 inconnu n'est JAMAIS bannie par une condition de pays. Les bannissements automatiques sont reconnaissables (« automod : nom de la règle »)."""
 import json
 import re
@@ -15,7 +15,9 @@ from . import accesslog, bans, db, geo
 from .events import publish
 
 MAX_RULES = 30
-MAX_PER_RUN = 50
+MAX_PER_RUN = 50   # valeur par défaut d'une nouvelle règle
+PER_RUN_RANGE = (1, 500)
+ON_LIMIT = ("continue", "suspend")
 EVERY = 15   # secondes entre deux passes
 WINDOW_DAYS = 1
 KEEP_LOG_DAYS = 30
@@ -115,13 +117,21 @@ def list_rules(node_id: str) -> list[dict]:
     return [_out(r) for r in db.rows("SELECT * FROM automod_rules WHERE node_id=? ORDER BY id", (node_id,))]
 
 
-def save_rule(node_id: str, rid: int | None, name: str, conditions, mode: str, hours: float | None, enabled: bool, by: str) -> dict:
+def save_rule(node_id: str, rid: int | None, name: str, conditions, mode: str, hours: float | None, enabled: bool, by: str,
+              per_run: int | None = None, on_limit: str | None = None) -> dict:
     name = (name or "").strip()[:80]
     if not name:
         raise AutomodError("Donnez un nom à la règle")
     cond = clean_conditions(conditions)
     if mode not in ("observe", "block"):
         raise AutomodError("Mode inconnu")
+    old = db.one("SELECT per_run, on_limit FROM automod_rules WHERE node_id=? AND id=?", (node_id, rid)) if rid is not None else None
+    per_run = int(per_run if per_run is not None else (old["per_run"] if old else MAX_PER_RUN))   # non fourni : on garde le réglage de la règle
+    on_limit = on_limit or (old["on_limit"] if old else "continue")
+    if not PER_RUN_RANGE[0] <= per_run <= PER_RUN_RANGE[1]:
+        raise AutomodError(f"Entre {PER_RUN_RANGE[0]} et {PER_RUN_RANGE[1]} adresses par passe")
+    if on_limit not in ON_LIMIT:
+        raise AutomodError("Comportement à la limite inconnu")
     if hours is not None and not 0 < hours <= 24 * 365:
         raise AutomodError("Durée invalide")
     if "country" in cond and not geo.status()["available"]:
@@ -130,12 +140,13 @@ def save_rule(node_id: str, rid: int | None, name: str, conditions, mode: str, h
     if rid is None:
         if db.one("SELECT COUNT(*) n FROM automod_rules WHERE node_id=?", (node_id,))["n"] >= MAX_RULES:
             raise AutomodError(f"{MAX_RULES} règles au plus", 409)
-        rid = db.run("INSERT INTO automod_rules(node_id, name, enabled, mode, conditions, hours, created_by, created_at) VALUES(?,?,?,?,?,?,?,?)",
-                     (node_id, name, int(enabled), mode, json.dumps(cond), hours, by, now))
+        rid = db.run("INSERT INTO automod_rules(node_id, name, enabled, mode, conditions, hours, created_by, created_at, per_run, on_limit) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                     (node_id, name, int(enabled), mode, json.dumps(cond), hours, by, now, per_run, on_limit))
     else:
         if not db.one("SELECT 1 FROM automod_rules WHERE node_id=? AND id=?", (node_id, rid)):
             raise AutomodError("Règle introuvable", 404)
-        db.run("UPDATE automod_rules SET name=?, enabled=?, mode=?, conditions=?, hours=? WHERE node_id=? AND id=?", (name, int(enabled), mode, json.dumps(cond), hours, node_id, rid))
+        db.run("UPDATE automod_rules SET name=?, enabled=?, mode=?, conditions=?, hours=?, per_run=?, on_limit=? WHERE node_id=? AND id=?",
+               (name, int(enabled), mode, json.dumps(cond), hours, per_run, on_limit, node_id, rid))
     publish("security", node_id)
     return _out(db.one("SELECT * FROM automod_rules WHERE node_id=? AND id=?", (node_id, rid)))
 
@@ -204,9 +215,13 @@ def run_rules(node: dict, store, now: float | None = None) -> dict:
                 _log(node["id"], rule, ip, "would_ban", f"{country or '?'} · {row['hits']} req. · {row['errors']} err.", now)
                 n += 1
                 continue
-            if n >= MAX_PER_RUN:
-                _log(node["id"], rule, "", "limit", f"plus de {MAX_PER_RUN} adresses visées d'un coup : la règle est suspendue (conditions trop larges ?)", now)
-                db.run("UPDATE automod_rules SET enabled=0 WHERE id=?", (rule["id"],))
+            cap = rule.get("per_run") or MAX_PER_RUN
+            if n >= cap:
+                if rule.get("on_limit") == "suspend":
+                    _log(node["id"], rule, "", "limit", f"plus de {cap} adresses visées d'un coup : la règle est suspendue (conditions trop larges ?)", now)
+                    db.run("UPDATE automod_rules SET enabled=0 WHERE id=?", (rule["id"],))
+                elif not db.one("SELECT 1 FROM automod_log WHERE node_id=? AND rule_id=? AND action='paced' AND at>?", (node["id"], rule["id"], now - 3600)):   # une note par heure, pas à chaque passe
+                    _log(node["id"], rule, "", "paced", f"plus de {cap} adresses visées d'un coup : {cap} bannies, la suite à la passe suivante (dans {EVERY} s)", now)
                 break
             try:
                 bans.add(node, store, ip, f"automod : {rule['name']}", rule["hours"], f"automod:{rule['id']}", [])

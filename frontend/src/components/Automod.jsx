@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Bot, Eye, Pencil, Play, Plus, Search, ShieldOff, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Bot, Eye, Gauge, Pencil, Play, Plus, Search, ShieldOff, Trash2, X } from 'lucide-react'
 import { api } from '../api.js'
 import { Badge, Btn, Empty, Field, Info, Loading, Modal, Switch, useUi } from './ui.jsx'
 import { COUNTRY_CODES, GROUPS, countryName } from '../lib/countries.js'
@@ -18,7 +18,7 @@ const TEMPLATES = [
   { name: 'Scanners connus', icon: '🔎', text: 'Bannit les outils d\'attaque identifiés par leur signature (sqlmap, nikto, zgrab…).', conditions: { attacks: ['scanner_ua'] }, hours: 168 },
 ]
 
-const ACTION = { ban: ['err', 'bannie'], would_ban: ['warn', 'serait bannie'], limit: ['err', 'règle suspendue'], skip: ['', 'ignorée'], error: ['err', 'erreur'] }
+const ACTION = { ban: ['err', 'bannie'], would_ban: ['warn', 'serait bannie'], limit: ['err', 'règle suspendue'], paced: ['info', 'limite par passe'], skip: ['', 'ignorée'], error: ['err', 'erreur'] }
 
 function CountryPicker({ value, onChange }) {
   const [q, setQ] = useState('')
@@ -36,7 +36,7 @@ function CountryPicker({ value, onChange }) {
   )
 }
 
-function RuleModal({ init, kinds, geoOk, reveal, onClose }) {
+function RuleModal({ init, kinds, geoOk, reveal, limits, onClose }) {
   const { toast } = useUi(); const qc = useQueryClient()
   const c0 = init.conditions || {}
   const [name, setName] = useState(init.name || '')
@@ -46,17 +46,19 @@ function RuleModal({ init, kinds, geoOk, reveal, onClose }) {
   const [minHits, setMinHits] = useState(c0.min_hits || ''); const [minErr, setMinErr] = useState(c0.min_errors || '')
   const [mode, setMode] = useState(init.mode || 'observe'); const [hours, setHours] = useState(init.hours === undefined ? 24 : init.hours === null ? '' : init.hours)
   const [enabled] = useState(init.enabled === undefined ? true : init.enabled)
+  const [perRun, setPerRun] = useState(init.per_run ?? limits.def); const [onLimit, setOnLimit] = useState(init.on_limit || 'continue')
+  const perRunOk = Number.isInteger(Number(perRun)) && Number(perRun) >= limits.range[0] && Number(perRun) <= limits.range[1]
   const [pv, setPv] = useState(null)
   const conditions = useMemo(() => ({
     ...(useCountry ? { country: { mode: cMode, codes } } : {}), ...(susp ? { suspicious: true } : {}), ...(useAtk && atk.length ? { attacks: atk.includes('any') ? 'any' : atk } : {}),
     ...(minHits ? { min_hits: Number(minHits) } : {}), ...(minErr ? { min_errors: Number(minErr) } : {}) }), [useCountry, cMode, codes, susp, useAtk, atk, minHits, minErr])
-  const body = { name, conditions, mode, hours: hours === '' ? null : Number(hours), enabled }
+  const body = { name, conditions, mode, hours: hours === '' ? null : Number(hours), enabled, per_run: perRunOk ? Number(perRun) : undefined, on_limit: onLimit }
   const save = useMutation({ mutationFn: () => (init.id ? api.put(`/obs/automod/${init.id}`, body) : api.post('/obs/automod', body)), onSuccess: () => { qc.invalidateQueries({ queryKey: ['obs-automod'] }); toast(mode === 'block' ? 'Règle enregistrée : elle bannit réellement' : 'Règle enregistrée en observation : rien n\'est banni'); onClose() }, onError: (e) => toast(e.message, 'err') })
   const prev = useMutation({ mutationFn: () => api.post('/obs/automod/preview', { conditions }), onSuccess: setPv, onError: (e) => toast(e.message, 'err') })
   const toggleAtk = (k) => setAtk((a) => (k === 'any' ? (a.includes('any') ? [] : ['any']) : a.filter((x) => x !== 'any').includes(k) ? a.filter((x) => x !== k) : [...a.filter((x) => x !== 'any'), k]))
   const empty = Object.keys(conditions).length === 0
   return (
-    <Modal wide title={init.id ? 'Modifier la règle' : 'Nouvelle règle d\'automod'} onClose={onClose} footer={<><Btn onClick={onClose}>Annuler</Btn><Btn kind="primary" busy={save.isPending} disabled={!name.trim() || empty} onClick={() => save.mutate()}>Enregistrer</Btn></>}>
+    <Modal wide title={init.id ? 'Modifier la règle' : 'Nouvelle règle d\'automod'} onClose={onClose} footer={<><Btn onClick={onClose}>Annuler</Btn><Btn kind="primary" busy={save.isPending} disabled={!name.trim() || empty || (mode === 'block' && !perRunOk)} onClick={() => save.mutate()}>Enregistrer</Btn></>}>
       <div className="col gap-lg">
         <Field label="Nom de la règle"><input className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Suspectes venant de Russie" autoFocus /></Field>
 
@@ -87,7 +89,19 @@ function RuleModal({ init, kinds, geoOk, reveal, onClose }) {
           <h3>Alors…</h3>
           <Seg2 value={mode} onChange={setMode} options={[['observe', 'Observer seulement (recommandé au début)'], ['block', 'Bannir réellement']]} />
           {mode === 'block' && <div className="row" style={{ gap: 8 }}><span>Bannir pendant</span><select className="select" style={{ width: 'auto' }} value={hours} onChange={(e) => setHours(e.target.value)}>{HOURS.map((h) => <option key={h.l} value={h.v}>{h.l}</option>)}</select></div>}
-          <div className="muted small">{mode === 'observe' ? 'La règle ne bannit rien : elle note dans le journal ci-dessous ce qu\'elle AURAIT banni. Quand la liste vous convient, passez en « Bannir réellement ».' : 'Les adresses visées reçoivent une erreur 403 sur tous les sites de ce nœud (comme un bannissement manuel). Au plus 50 nouvelles adresses par passe (toutes les 15 secondes) : au-delà, la règle se suspend d\'elle-même.'}</div>
+          <div className="muted small">{mode === 'observe' ? 'La règle ne bannit rien : elle note dans le journal ci-dessous ce qu\'elle AURAIT banni. Quand la liste vous convient, passez en « Bannir réellement ».' : 'Les adresses visées reçoivent une erreur 403 sur tous les sites de ce nœud (comme un bannissement manuel).'}</div>
+          {mode === 'block' && (
+            <div className="automod-pace col" style={{ gap: 8 }}>
+              <div className="row wrap" style={{ gap: 8 }}>
+                <Gauge size={15} /><span>Au plus</span>
+                <input className="input" type="number" min={limits.range[0]} max={limits.range[1]} style={{ width: 84 }} value={perRun} onChange={(e) => setPerRun(e.target.value)} />
+                <span>nouvelles adresses par passe <span className="muted">(une passe toutes les {limits.every} s)</span>, puis :</span>
+              </div>
+              <Seg2 value={onLimit} onChange={setOnLimit} options={[['continue', 'Continuer à la passe suivante'], ['suspend', 'Suspendre la règle']]} />
+              <div className="muted small">{!perRunOk ? <span style={{ color: 'var(--err)' }}>Entre {limits.range[0]} et {limits.range[1]}.</span>
+                : onLimit === 'continue' ? `La règle bannit ${perRun} adresses, puis reprend ${limits.every} secondes plus tard : jusqu'à ${Math.round(Number(perRun) * 3600 / limits.every).toLocaleString('fr-FR')} par heure. Une règle trop large finit donc par tout bannir, juste plus lentement : vérifiez l'aperçu.`
+                  : `Si plus de ${perRun} adresses sont visées d'un coup, la règle s'arrête (conditions sans doute trop larges) : vous la réactivez après vérification. Les ${perRun} déjà bannies le restent.`}</div>
+            </div>)}
           {mode === 'block' && Object.keys(conditions).length === 1 && conditions.country?.mode === 'not_in' && <div className="banner err" style={{ margin: 0 }}><AlertTriangle size={16} /> Cette règle bannit <b>tous</b> les visiteurs hors des pays choisis (y compris un service externe, un client en voyage). Vérifiez bien l'aperçu.</div>}
         </div>
 
@@ -148,7 +162,7 @@ export default function Automod({ f }) {
               <tr key={r.id} style={{ opacity: r.enabled ? 1 : .55 }}>
                 <td><b>{r.name}</b>{!r.enabled && r.mode === 'block' && <div className="small" style={{ color: 'var(--err)' }}>suspendue ou désactivée</div>}</td>
                 <td className="small">{ruleText(r)}</td>
-                <td><Badge kind={r.mode === 'block' ? 'err' : 'info'}>{action(r)}</Badge></td>
+                <td><Badge kind={r.mode === 'block' ? 'err' : 'info'}>{action(r)}</Badge>{r.mode === 'block' && <div className="muted small" title="Nouvelles adresses bannies au plus par passe, et ce qui se passe au-delà">≤ {r.per_run} par passe, puis {r.on_limit === 'suspend' ? 'suspendue' : 'continue'}</div>}</td>
                 <td className="small">{r.hits ? <>{r.hits} bannie{r.hits > 1 ? 's' : ''}{r.last_hit && <div className="muted">{ago(r.last_hit)}</div>}</> : <span className="muted">—</span>}</td>
                 <td>{can ? <Switch value={r.enabled} title={r.enabled ? 'Désactiver' : 'Activer'} busy={upd.isPending} onChange={(v) => upd.mutate({ r, patch: { enabled: v } })} /> : <Badge kind={r.enabled ? 'ok' : ''}>{r.enabled ? 'oui' : 'non'}</Badge>}</td>
                 <td className="actions">{can && <><Btn small kind="ghost" icon title="Modifier" onClick={() => setEdit(r)}><Pencil size={14} /></Btn><Btn small kind="ghost" icon title="Supprimer" onClick={async () => { if (await confirm({ title: `Supprimer « ${r.name} » ?`, message: 'Les bannissements déjà posés restent (onglet Bannies).', confirmLabel: 'Supprimer' })) del.mutate(r.id) }}><Trash2 size={14} /></Btn></>}</td>
@@ -162,7 +176,7 @@ export default function Automod({ f }) {
             <tr key={l.id}><td className="muted small" style={{ width: 120 }}>{ago(l.at)}</td><td><Badge kind={k}>{t}</Badge></td><td className="mono">{l.ip || '—'}</td><td className="small">{l.rule_name}</td><td className="muted small">{l.detail}</td></tr>) })}</tbody></table>)}
       </div>
 
-      {edit && <RuleModal init={edit} kinds={d.attackKinds} geoOk={d.geo.available} reveal={f.ips.reveal} onClose={() => setEdit(null)} />}
+      {edit && <RuleModal init={edit} limits={{ def: d.maxPerRun, range: d.perRunRange || [1, 500], every: d.every || 15 }} kinds={d.attackKinds} geoOk={d.geo.available} reveal={f.ips.reveal} onClose={() => setEdit(null)} />}
     </div>
   )
 }
