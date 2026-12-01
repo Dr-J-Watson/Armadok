@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.20.1](https://github.com/Dr-J-Watson/Armadok/compare/v1.20.0...v1.20.1) (2026-12-01)
+
+
+### Corrections
+
+* **automod:** limite d'adresses par passe réglable par règle, et au-delà la suite attend la passe suivante au lieu de suspendre (suspension toujours possible) ([8595f4c](https://github.com/Dr-J-Watson/Armadok/commit/8595f4c66abd47f79f42cdd003992d8603614b78))
+* **automod:** une passe toutes les 15 secondes et jusqu'à 50 nouvelles adresses par passe avant de suspendre une règle ([8f1dad6](https://github.com/Dr-J-Watson/Armadok/commit/8f1dad6f40ed6a31612b875d072ffb5ec33e4c24))
+
 ## [1.20.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.19.0...v1.20.0) (2026-12-01)
 
 
