@@ -619,7 +619,7 @@ Armadok parle **MCP** (le protocole des assistants IA) : un assistant comme Clau
 **Mettre en place**
 1. Un administrateur active « Peut créer des clés d'accès IA » sur ton compte (Équipe). Désactivé par défaut.
 2. Le propriétaire d'un nœud t'accorde le droit **« Accès par l'IA »** sur ce nœud (Droits). Il l'a lui-même d'office ; ni un administrateur de nœud ni un invité d'un hub lié ne l'ont par défaut.
-3. Active la **double authentification**, puis *Mon compte → Clés d'accès IA → Nouvelle clé* : nom, **lecture seule** (conseillé) ou **mêmes droits que toi**, nœuds, durée, code 2FA. La clé s'affiche **une seule fois**, avec la commande à copier pour ton assistant.
+3. Active la **double authentification**, puis *Mon compte → Clés d'accès IA → Nouvelle clé* : nom, **lecture seule** (conseillé), **mêmes droits que toi** ou **personnalisé** (tu coches les droits un à un, comme dans « Droits » : la clé ne fait que cela, et seulement si tu le peux), nœuds, durée, code 2FA. La clé s'affiche **une seule fois**, avec la commande à copier pour ton assistant.
 
 **Ce que l'assistant voit** : trois outils qui couvrent **toute** l'API d'Armadok, donc toute fonctionnalité, présente ou future.
 
@@ -632,7 +632,7 @@ Armadok parle **MCP** (le protocole des assistants IA) : un assistant comme Clau
 **Garde-fous**
 - Une clé est **toi en plus restreint**, jamais plus : chaque appel repasse par les vérifications normales (droits par nœud, double authentification exigée par un nœud, journal). Le journal d'activité note « clé « nom » » à côté de ton nom.
 - Elle n'entre que sur les nœuds **choisis** ET où tu as toujours le droit « Accès par l'IA » (revérifié à chaque requête).
-- En **lecture seule**, seules les requêtes `GET` passent.
+- En **lecture seule** (ou si tous les droits cochés sont de simple consultation), seules les requêtes `GET` passent. Une clé **personnalisée** a l'intersection des droits cochés et des tiens, dépendances comprises.
 - Elle ne peut **jamais** toucher au compte (connexion, 2FA, clés, utilisateurs), au terminal ni aux accès d'urgence.
 - Perdre le droit de créer des clés, être désactivé ou **retirer sa 2FA** coupe aussitôt toutes tes clés ; une clé se révoque d'un clic.
 - Seule l'**empreinte** de la clé est gardée ; aucun code de l'assistant ne s'exécute sur le serveur.

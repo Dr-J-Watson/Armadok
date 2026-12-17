@@ -133,3 +133,25 @@ def test_removing_two_factor_revokes_every_key(world):
     assert client.post(f"/api/users/{w['ids']['kay']}/2fa/reset", headers=w["root"]).status_code == 200
     assert client.get("/api/nodes", headers={"Authorization": "Bearer " + k}).status_code == 401
     assert client.get("/api/keys", headers=w["kay"]).status_code == 401 or client.get("/api/keys", headers=login("kay")).json()["keys"] == []
+
+
+def test_custom_rights_are_an_intersection_with_the_person(world):
+    w = world
+    db.run("UPDATE users SET totp_enabled=0, totp_secret=NULL WHERE username='kay'")      # le test précédent a réinitialisé la 2FA et fermé les sessions
+    w["kay"] = login("kay")
+    db.run("UPDATE users SET totp_enabled=1, totp_secret=?, totp_last_step=0 WHERE username='kay'", (enc(w["secret"]),))
+    assert make(w, scope="custom", caps=[]).status_code == 422                              # rien de coché
+    assert make(w, scope="full", caps=["sites.view"]).status_code == 422                    # des droits précis seulement en « personnalisée »
+    r = make(w, name="membres", scope="custom", caps=["node.members.view"], nodes=[w["a"]])
+    assert r.status_code == 200 and r.json()["item"]["scope"] == "custom" and r.json()["item"]["readOnly"] is True   # tout en lecture : GET seulement
+    h = {"Authorization": "Bearer " + r.json()["key"]}
+    assert client.get(f"/api/nodes/{w['a']}/members", headers=h).status_code == 200        # le droit coché
+    assert client.get(f"/api/nodes/{w['a']}/audit", headers=h).status_code == 403           # pas coché : refusé, alors que la personne l'a
+    assert client.get(f"/api/nodes/{w['a']}/audit", headers=w["kay"]).status_code == 200
+    assert client.put(f"/api/nodes/{w['a']}", headers=h, json={"name": "X"}).status_code == 403
+    r = make(w, name="réglages", scope="custom", caps=["node.settings"], nodes=[w["a"]])   # un droit d'écriture : la clé peut écrire, mais seulement cela
+    h = {"Authorization": "Bearer " + r.json()["key"]}
+    assert r.json()["item"]["readOnly"] is False
+    assert client.put(f"/api/nodes/{w['a']}", headers=h, json={"name": "Alpha 3"}).status_code == 200
+    assert client.get(f"/api/nodes/{w['a']}/members", headers=h).status_code == 403
+    assert client.get("/api/rights/catalog", headers=w["kay"]).json()["readOnly"]

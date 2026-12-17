@@ -241,9 +241,13 @@ def next_expiry(perms: dict, after: float) -> float | None:
     return min(ts) if ts else None
 
 
+# Droits « de lecture » : consulter sans rien changer. Une clé d'accès IA dont tous les droits sont de ce genre est en lecture seule (requêtes GET seulement).
+READ_ONLY = frozenset({k for k in ALL if k.endswith(".view")} | {"traefik.all", "security.ips.reveal", "metrics.explore", "dns.export", "docker.logs", "projects.files", "node.audit"})
+
+
 def catalog() -> dict:
     return {"groups": [{"id": gid, "label": label, "caps": [{"key": k, **CATALOG[k]} for k in keys]} for gid, label, keys in GROUPS],
-            "presets": {r: sorted(c) for r, c in PRESETS.items()}, "ownerOnly": sorted(OWNER_ONLY), "mfaSensitive": sorted(MFA_SENSITIVE)}
+            "presets": {r: sorted(c) for r, c in PRESETS.items()}, "ownerOnly": sorted(OWNER_ONLY), "mfaSensitive": sorted(MFA_SENSITIVE), "readOnly": sorted(READ_ONLY)}
 
 
 def prefix_of(proto: str, kind: str) -> str:

@@ -197,6 +197,8 @@ def _make_ctx(p: Principal, row) -> NodeCtx | None:
     granted = capmod.closure(base | extra)
     if p.key_id and (("ai.access" not in granted) or (p.key_nodes is not None and row["id"] not in p.key_nodes)):
         return None   # une clé d'accès IA n'entre que là où la personne a le droit « Accès par l'IA » ET où la clé a été autorisée
+    if p.key_id and p.key_caps is not None:
+        granted = capmod.closure(granted & p.key_caps)   # une clé aux droits choisis : l'intersection avec ceux de la personne, dépendances comprises
     if p.source == "guest":   # invité d'un hub lié : plafonné, quels que soient les droits que ce hub lui a attribués
         granted = capmod.closure(granted - capmod.GUEST_FORBIDDEN)
     blocked: frozenset = frozenset()

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Copy, Eye, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { Check, Copy, Eye, KeyRound, Pencil, Plus, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { api } from '../api.js'
 import { Badge, Btn, Field, Info, Modal, useUi } from './ui.jsx'
 import { ago } from '../lib/features.js'
@@ -29,7 +29,8 @@ export default function ApiKeys({ user }) {
           <div key={k.id} className="row wrap" style={{ gap: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, opacity: k.expired ? 0.55 : 1 }}>
             <div className="grow"><b>{k.name}</b> <span className="mono muted small">{k.prefix}…</span>
               <div className="muted small">{k.nodes ? k.nodes.map((id) => names[id] || 'nœud retiré').join(', ') : 'Tous mes nœuds avec accès IA'} · {k.expired ? <span style={{ color: 'var(--err)' }}>expirée</span> : k.expiresAt ? `expire le ${fmtDate(k.expiresAt * 1000)}` : 'sans expiration'} · {k.lastUsed ? `utilisée ${ago(k.lastUsed)}` : 'jamais utilisée'}</div></div>
-            <Badge kind={k.scope === 'read' ? 'info' : 'warn'}>{k.scope === 'read' ? <><Eye size={11} /> lecture seule</> : <><Pencil size={11} /> mêmes droits que moi</>}</Badge>
+            {k.scope === 'custom' ? <Badge kind={k.readOnly ? 'info' : 'warn'} title={k.caps.join(', ')}><SlidersHorizontal size={11} /> {k.caps.length} droit{k.caps.length > 1 ? 's' : ''}{k.readOnly ? ' · lecture' : ''}</Badge>
+              : <Badge kind={k.scope === 'read' ? 'info' : 'warn'}>{k.scope === 'read' ? <><Eye size={11} /> lecture seule</> : <><Pencil size={11} /> mêmes droits que moi</>}</Badge>}
             <Btn small kind="ghost" icon title="Révoquer" onClick={() => revoke(k)}><Trash2 size={14} /></Btn>
           </div>))}</div>)}
       {add && <NewKey nodes={d.nodes} onClose={() => setAdd(false)} onDone={() => qc.invalidateQueries({ queryKey: ['api-keys'] })} />}
@@ -42,13 +43,49 @@ function Snippet({ text }) {
     <Btn small kind="ghost" icon title="Copier" onClick={() => { navigator.clipboard?.writeText(text); toast('Copié') }}><Copy size={14} /></Btn></div>
 }
 
+// Les droits un à un, rangés comme dans « Droits » : cocher un droit coche ce dont il dépend, décocher un droit décoche ce qui en dépend.
+function CapsPicker({ value, onChange }) {
+  const q = useQuery({ queryKey: ['rights-catalog'], queryFn: () => api.get('/rights/catalog'), staleTime: 600000 })
+  const cat = q.data
+  if (!cat) return <div className="muted small">Chargement des droits…</div>
+  const info = Object.fromEntries(cat.groups.flatMap((g) => g.caps.map((c) => [c.key, c])))
+  const read = new Set(cat.readOnly); const sens = new Set(cat.mfaSensitive); const no = new Set([...cat.ownerOnly, 'ai.access'])
+  const deps = (k, seen = new Set()) => { for (const r of info[k]?.requires || []) if (!seen.has(r)) { seen.add(r); deps(r, seen) } return seen }
+  const set = (keys, on) => { const n = new Set(value); for (const k of keys) { if (on) { n.add(k); deps(k).forEach((d) => n.add(d)) } else { n.delete(k); for (const o of [...n]) if (deps(o).has(k)) n.delete(o) } } onChange(n) }
+  const groups = cat.groups.filter((g) => g.id !== 'ai').map((g) => ({ ...g, caps: g.caps.filter((c) => !no.has(c.key)) })).filter((g) => g.caps.length)
+  const nRead = [...value].filter((k) => read.has(k)).length
+  return (
+    <div className="automod-pace col" style={{ gap: 8 }}>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <b className="grow">{value.size} droit{value.size > 1 ? 's' : ''} <span className="muted small" style={{ fontWeight: 400 }}>({nRead} de lecture, {value.size - nRead} d'action)</span></b>
+        <Btn small kind="ghost" onClick={() => set([...read].filter((k) => info[k] && !no.has(k)), true)}>Cocher toute la lecture</Btn>
+        <Btn small kind="ghost" disabled={!value.size} onClick={() => onChange(new Set())}>Tout décocher</Btn>
+      </div>
+      {groups.map((g) => {
+        const keys = g.caps.map((c) => c.key); const on = keys.filter((k) => value.has(k)).length
+        return (
+          <details key={g.id} open={on > 0} className="card" style={{ padding: '6px 10px' }}>
+            <summary style={{ cursor: 'pointer' }}><b>{g.label}</b> <span className="muted small">{on}/{keys.length}</span></summary>
+            <div className="col" style={{ gap: 4, marginTop: 6 }}>
+              <div className="row" style={{ gap: 8 }}><Btn small kind="ghost" onClick={() => set(keys, true)}>Tout</Btn><Btn small kind="ghost" onClick={() => set(keys, false)}>Rien</Btn></div>
+              {g.caps.map((c) => (
+                <label key={c.key} className="row" style={{ gap: 8, alignItems: 'flex-start' }} title={c.hint}>
+                  <input type="checkbox" checked={value.has(c.key)} onChange={(e) => set([c.key], e.target.checked)} style={{ marginTop: 3 }} />
+                  <span className="grow">{c.label} {read.has(c.key) ? <Badge kind="info">lecture</Badge> : sens.has(c.key) ? <Badge kind="err">sensible</Badge> : null}</span>
+                </label>))}
+            </div>
+          </details>)
+      })}
+    </div>)
+}
+
 function NewKey({ nodes, onClose, onDone }) {
   const { toast } = useUi()
-  const [name, setName] = useState(''); const [scope, setScope] = useState('read'); const [all, setAll] = useState(true); const [pick, setPick] = useState(() => new Set())
+  const [name, setName] = useState(''); const [scope, setScope] = useState('read'); const [caps, setCaps] = useState(() => new Set()); const [all, setAll] = useState(true); const [pick, setPick] = useState(() => new Set())
   const [days, setDays] = useState(90); const [code, setCode] = useState(''); const [made, setMade] = useState(null); const [copied, setCopied] = useState(false)
-  const go = useMutation({ mutationFn: () => api.post('/keys', { name, scope, nodes: all ? null : [...pick], days, code: code.replace(/\s/g, '') }), onSuccess: (r) => { setMade(r); onDone() }, onError: (e) => toast(e.message, 'err') })
+  const go = useMutation({ mutationFn: () => api.post('/keys', { name, scope, ...(scope === 'custom' ? { caps: [...caps] } : {}), nodes: all ? null : [...pick], days, code: code.replace(/\s/g, '') }), onSuccess: (r) => { setMade(r); onDone() }, onError: (e) => toast(e.message, 'err') })
   const url = `${window.location.origin}/api/mcp`
-  const ok = name.trim() && code.replace(/\s/g, '').length >= 6 && (all || pick.size > 0)
+  const ok = name.trim() && (scope !== 'custom' || caps.size > 0) && code.replace(/\s/g, '').length >= 6 && (all || pick.size > 0)
   if (made) return (
     <Modal title="Votre clé est prête" onClose={onClose} footer={<Btn kind="primary" onClick={onClose}>J'ai copié ma clé</Btn>}>
       <div className="col gap-lg">
@@ -68,8 +105,9 @@ function NewKey({ nodes, onClose, onDone }) {
       <div className="col gap-lg">
         <Field label="Nom" help="Pour la reconnaître : « Claude Code, portable », « Cursor »…"><input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Mon assistant" autoFocus /></Field>
         <div className="col"><b>Ce qu'elle peut faire</b>
-          <Seg2 value={scope} onChange={setScope} options={[['read', 'Lecture seule (conseillé)'], ['full', 'Mêmes droits que moi']]} />
-          <div className="muted small">{scope === 'read' ? 'Elle peut tout consulter (sites, projets, surveillance…) mais ne modifie rien.' : 'Elle peut aussi agir : créer, modifier, supprimer, bannir… tout ce que vous pouvez faire sur les nœuds choisis. Un assistant peut se tromper : choisissez-la en connaissance de cause.'}</div></div>
+          <Seg2 value={scope} onChange={setScope} options={[['read', 'Lecture seule (conseillé)'], ['custom', 'Personnalisé…'], ['full', 'Mêmes droits que moi']]} />
+          {scope === 'custom' && <CapsPicker value={caps} onChange={setCaps} />}
+          <div className="muted small">{scope === 'custom' ? 'Elle ne peut faire QUE ce qui est coché, et seulement si vous le pouvez vous-même sur le nœud : un droit coché que vous n\'avez pas reste sans effet.' : scope === 'read' ? 'Elle peut tout consulter (sites, projets, surveillance…) mais ne modifie rien.' : 'Elle peut aussi agir : créer, modifier, supprimer, bannir… tout ce que vous pouvez faire sur les nœuds choisis. Un assistant peut se tromper : choisissez-la en connaissance de cause.'}</div></div>
         <div className="col"><b>Sur quels nœuds</b>
           <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Tous mes nœuds où j'ai le droit « Accès par l'IA »</label>
           {!all && nodes.map((n) => <label key={n.id} className="row" style={{ gap: 6, marginLeft: 22 }}><input type="checkbox" checked={pick.has(n.id)} onChange={(e) => setPick((o) => { const s = new Set(o); if (e.target.checked) s.add(n.id); else s.delete(n.id); return s })} /> {n.name}</label>)}</div>

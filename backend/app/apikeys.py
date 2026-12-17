@@ -19,7 +19,7 @@ from . import db
 
 PREFIX = "ark_"
 MAX_KEYS = 10
-SCOPES = ("read", "full")
+SCOPES = ("read", "full", "custom")   # custom : droits choisis un à un (stocké « read » s'ils sont tous de lecture)
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
 POST_OK = ("/api/mcp",)   # le serveur MCP reçoit des POST (JSON-RPC) même pour une clé en lecture seule : chaque appel qu'il rejoue repasse ici avec sa vraie méthode
 # Chemins fermés aux clés (préfixes) : tout ce qui touche au compte, aux clés elles-mêmes, aux comptes des autres, au terminal et à l'accès d'urgence.
@@ -45,7 +45,8 @@ def allowed_path(path: str) -> bool:
 
 def out(r) -> dict:
     nodes = json.loads(r["nodes"]) if r["nodes"] else None
-    return {"id": r["id"], "name": r["name"], "prefix": r["prefix"], "scope": r["scope"], "nodes": nodes, "expiresAt": r["expires_at"],
+    caps = json.loads(r["caps"]) if r["caps"] else None
+    return {"id": r["id"], "name": r["name"], "prefix": r["prefix"], "scope": "custom" if caps else r["scope"], "readOnly": r["scope"] == "read", "caps": caps, "nodes": nodes, "expiresAt": r["expires_at"],
             "createdAt": r["created_at"], "lastUsed": r["last_used"], "expired": bool(r["expires_at"] and r["expires_at"] < time.time())}
 
 
@@ -53,15 +54,16 @@ def list_keys(uid: int) -> list[dict]:
     return [out(r) for r in db.rows("SELECT * FROM api_keys WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at DESC", (uid,))]
 
 
-def create(uid: int, name: str, scope: str, nodes: list[str] | None, days: int | None) -> tuple[str, dict]:
+def create(uid: int, name: str, scope: str, nodes: list[str] | None, days: int | None, caps: list[str] | None = None) -> tuple[str, dict]:
     if scope not in SCOPES:
         raise HTTPException(422, "Portée inconnue")
     if db.one("SELECT COUNT(*) n FROM api_keys WHERE user_id=? AND revoked_at IS NULL", (uid,))["n"] >= MAX_KEYS:
         raise HTTPException(409, f"{MAX_KEYS} clés au plus : révoquez-en une")
     key = new_key()
     now = time.time()
-    kid = db.run("INSERT INTO api_keys(user_id, name, prefix, key_hash, scope, nodes, expires_at, created_at) VALUES(?,?,?,?,?,?,?,?)",
-                 (uid, name.strip()[:60], key[: len(PREFIX) + 4], digest(key), scope, json.dumps(nodes) if nodes is not None else None, now + days * 86400 if days else None, now))
+    kid = db.run("INSERT INTO api_keys(user_id, name, prefix, key_hash, scope, nodes, caps, expires_at, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                 (uid, name.strip()[:60], key[: len(PREFIX) + 4], digest(key), scope, json.dumps(nodes) if nodes is not None else None,
+                  json.dumps(sorted(caps)) if caps is not None else None, now + days * 86400 if days else None, now))
     return key, out(db.one("SELECT * FROM api_keys WHERE id=?", (kid,)))
 
 
@@ -96,4 +98,6 @@ def authenticate(token: str, request: Request, load):
     if not r["last_used"] or now - r["last_used"] > 60:
         db.run("UPDATE api_keys SET last_used=? WHERE id=?", (now, r["id"]))
     nodes = json.loads(r["nodes"]) if r["nodes"] else None
-    return dataclasses.replace(p, key_id=r["id"], key_name=r["name"], key_scope=r["scope"], key_nodes=frozenset(nodes) if nodes is not None else None)
+    caps = json.loads(r["caps"]) if r["caps"] else None
+    return dataclasses.replace(p, key_id=r["id"], key_name=r["name"], key_scope=r["scope"], key_nodes=frozenset(nodes) if nodes is not None else None,
+                               key_caps=frozenset(caps) if caps is not None else None)

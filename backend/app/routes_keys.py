@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from . import apikeys, auth
+from . import caps as capmod
 from .audit import audit
 from .nodes import accessible_nodes
 from .perms import Principal
@@ -19,6 +20,7 @@ def list_keys(p: Principal = Depends(auth.current_user)):
 class KeyBody(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     scope: str = "read"
+    caps: list[str] | None = Field(default=None, max_length=200)   # scope « custom » : les droits choisis un à un
     nodes: list[str] | None = Field(default=None, max_length=200)   # None : tous les nœuds où la personne a le droit « Accès par l'IA »
     days: int | None = Field(default=90, ge=1, le=365)
     code: str = Field(min_length=6, max_length=32)
@@ -36,6 +38,15 @@ def create_key(body: KeyBody, p: Principal = Depends(auth.current_user)):
         auth._fail(lock, p.username)
         raise HTTPException(403, "Code incorrect")
     auth._ok(lock, p.username)
+    caps, scope = None, body.scope
+    if scope == "custom":
+        caps = sorted(capmod.closure(set(body.caps or []) - capmod.OWNER_ONLY - {"ai.access"}))
+        if not caps:
+            raise HTTPException(422, "Cochez au moins un droit")
+        if set(caps) <= capmod.READ_ONLY:
+            scope = "read"   # que de la consultation : la clé ne peut rien modifier (requêtes GET seulement), en plus de la liste des droits
+    elif body.caps:
+        raise HTTPException(422, "Des droits précis ne vont qu'avec la portée « personnalisée »")
     ok = {c.id for c in accessible_nodes(p) if "ai.access" in c.caps}
     if body.nodes is not None:
         if not body.nodes or any(n not in ok for n in body.nodes):
@@ -45,8 +56,8 @@ def create_key(body: KeyBody, p: Principal = Depends(auth.current_user)):
         if not ok:
             raise HTTPException(422, "Vous n'avez le droit « Accès par l'IA » sur aucun nœud : demandez-le à son propriétaire")
         nodes = None
-    key, item = apikeys.create(p.id, body.name, body.scope, nodes, body.days)
-    audit(p.username, "key.create", f"{item['name']} · {item['scope']} · {'tous mes nœuds' if nodes is None else len(nodes)} · {f'{body.days} j' if body.days else 'sans expiration'}")
+    key, item = apikeys.create(p.id, body.name, scope, nodes, body.days, caps)
+    audit(p.username, "key.create", f"{item['name']} · {body.scope}{f" ({len(caps)} droits)" if caps else ""} · {'tous mes nœuds' if nodes is None else len(nodes)} · {f'{body.days} j' if body.days else 'sans expiration'}")
     return {"key": key, "item": item}
 
 

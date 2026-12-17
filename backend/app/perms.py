@@ -32,6 +32,7 @@ class Principal:
     key_id: int | None = None  # renseigné quand la requête vient d'une clé d'accès IA (et non d'une session)
     key_name: str = ""
     key_scope: str = ""  # read | full
+    key_caps: frozenset | None = None  # droits choisis pour la clé (None : tous ceux de la personne) ; jamais plus que les siens
     key_nodes: frozenset | None = None  # nœuds permis à la clé (None : tous ceux où la personne a le droit « Accès par l'IA »)
     mfa_blocked: frozenset = frozenset()  # droits retirés sur ce nœud parce qu'il exige la double authentification et que la personne ne l'a pas activée
 

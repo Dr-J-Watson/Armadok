@@ -289,7 +289,7 @@ CREATE INDEX IF NOT EXISTS automod_log_at ON automod_log(node_id, at);
 CREATE INDEX IF NOT EXISTS automod_log_check ON automod_log(node_id, rule_id, ip, action, at);
 CREATE TABLE IF NOT EXISTS api_keys (
   id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, prefix TEXT NOT NULL,
-  key_hash TEXT NOT NULL UNIQUE, scope TEXT NOT NULL DEFAULT 'read', nodes TEXT, expires_at REAL, created_at REAL NOT NULL, last_used REAL, revoked_at REAL
+  key_hash TEXT NOT NULL UNIQUE, scope TEXT NOT NULL DEFAULT 'read', nodes TEXT, caps TEXT, expires_at REAL, created_at REAL NOT NULL, last_used REAL, revoked_at REAL
 );
 CREATE TABLE IF NOT EXISTS revoked_tokens (
   jti TEXT PRIMARY KEY, exp REAL NOT NULL
@@ -339,6 +339,7 @@ MIGRATIONS = {
     "image_checks": [("latest_tag", "TEXT NOT NULL DEFAULT ''"), ("notified_tag", "TEXT NOT NULL DEFAULT ''")],   # latest_tag : version plus récente trouvée au registre
     "projects": [("track_images", "INTEGER NOT NULL DEFAULT 0"), ("compose_files", "TEXT NOT NULL DEFAULT ''"), ("image_schedule", "TEXT NOT NULL DEFAULT ''"), ("image_last_run", "REAL"), ("folder_id", "INTEGER"), ("display_name", "TEXT NOT NULL DEFAULT ''")],   # folder_id : dossier d'organisation (vide = à la racine)   # image_schedule : planning JSON de la vérification (vide = le réglage par défaut)   # compose_files : liste JSON des fichiers compose choisis (vide = automatique)
     "project_folders": [("kind", "TEXT NOT NULL DEFAULT 'projects'")],   # projects | sites : ce que le dossier range
+    "api_keys": [("caps", "TEXT")],   # droits choisis pour la clé (JSON) ; vide : tous ceux de la personne (restreints par la portée)
     "automod_rules": [("per_run", "INTEGER NOT NULL DEFAULT 50"), ("on_limit", "TEXT NOT NULL DEFAULT 'continue'")],   # per_run : nouvelles adresses au plus par passe ; on_limit : continue (la suite à la passe suivante) | suspend
     "node_members": [("expires_at", "REAL")],  # accès temporaire : le membre perd son rôle à cette date
     "domain_access": [("types", "TEXT NOT NULL DEFAULT ''"), ("subs", "TEXT NOT NULL DEFAULT ''"), ("no_delete", "INTEGER NOT NULL DEFAULT 0"), ("expires_at", "REAL")],  # suppression douce : le nœud est invisible mais récupérable jusqu'à sa purge
