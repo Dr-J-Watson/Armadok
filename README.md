@@ -40,6 +40,7 @@ un site créé dans Traefik peut créer son sous-domaine, et inversement.
 | 📊 | [Surveillance](#-surveillance) | métriques, alertes, adresses IP, bannissement, automod |
 | 🧩 | [Plugins Traefik](#-plugins-traefik) | CrowdSec, blocage par pays, fail2ban, mise en veille |
 | 👥 | [Droits et utilisateurs](#-droits-et-utilisateurs) | rôles, droits fins, partage de domaines |
+| 🤖 | [Assistants IA (MCP)](#-assistants-ia-mcp) | brancher Claude Code, Claude Desktop, Cursor avec une clé personnelle |
 | 🌍 | [Fournisseurs DNS](#-fournisseurs-dns) | OVH, DuckDNS, AdGuard Home, Pi-hole, DNS local |
 | 🔒 | [Certificats HTTPS](#-certificats-https) | les voir, les redemander, les renouveler |
 | 📱 | [Sur téléphone](#-sur-téléphone) | application installable |
@@ -608,6 +609,33 @@ flowchart LR
 - Pour le DNS, le partage d'un domaine accepte en plus des **types d'enregistrements autorisés**, des **sous-domaines autorisés** (`app, *.dev`), l'interdiction de supprimer, et une durée.
 - À la mise à jour, chaque rôle d'avant garde **exactement** ses droits (vérifié par les tests). Les écrans n'affichent que ce que la personne peut utiliser ; le serveur refuse le reste avec *« Droit manquant : … »*.
 - 🔐 Le propriétaire d'un nœud peut **exiger la 2FA pour certains droits** : voir [Sécurité](#-sécurité).
+
+---
+
+## 🤖 Assistants IA (MCP)
+
+Armadok parle **MCP** (le protocole des assistants IA) : un assistant comme Claude Code, Claude Desktop ou Cursor peut consulter et piloter Armadok **à ta place**, avec **tes droits et pas un de plus**. Rien à installer à côté : le serveur est dans Armadok (`/api/mcp`), avec ou sans Docker.
+
+**Mettre en place**
+1. Un administrateur active « Peut créer des clés d'accès IA » sur ton compte (Équipe). Désactivé par défaut.
+2. Le propriétaire d'un nœud t'accorde le droit **« Accès par l'IA »** sur ce nœud (Droits). Il l'a lui-même d'office ; ni un administrateur de nœud ni un invité d'un hub lié ne l'ont par défaut.
+3. Active la **double authentification**, puis *Mon compte → Clés d'accès IA → Nouvelle clé* : nom, **lecture seule** (conseillé) ou **mêmes droits que toi**, nœuds, durée, code 2FA. La clé s'affiche **une seule fois**, avec la commande à copier pour ton assistant.
+
+**Ce que l'assistant voit** : trois outils qui couvrent **toute** l'API d'Armadok, donc toute fonctionnalité, présente ou future.
+
+| Outil | Rôle |
+|---|---|
+| `search` | cherche une action dans l'API (« bannir une adresse », « certificat »…) |
+| `call` | un appel à n'importe quelle route |
+| `batch` | plusieurs appels enchaînés : le résultat de l'un alimente les suivants, boucle sur une liste, sans repasser par l'assistant |
+
+**Garde-fous**
+- Une clé est **toi en plus restreint**, jamais plus : chaque appel repasse par les vérifications normales (droits par nœud, double authentification exigée par un nœud, journal). Le journal d'activité note « clé « nom » » à côté de ton nom.
+- Elle n'entre que sur les nœuds **choisis** ET où tu as toujours le droit « Accès par l'IA » (revérifié à chaque requête).
+- En **lecture seule**, seules les requêtes `GET` passent.
+- Elle ne peut **jamais** toucher au compte (connexion, 2FA, clés, utilisateurs), au terminal ni aux accès d'urgence.
+- Perdre le droit de créer des clés, être désactivé ou **retirer sa 2FA** coupe aussitôt toutes tes clés ; une clé se révoque d'un clic.
+- Seule l'**empreinte** de la clé est gardée ; aucun code de l'assistant ne s'exécute sur le serveur.
 
 ---
 

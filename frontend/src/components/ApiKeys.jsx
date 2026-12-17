@@ -36,11 +36,18 @@ export default function ApiKeys({ user }) {
     </div>)
 }
 
+function Snippet({ text }) {
+  const { toast } = useUi()
+  return <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}><pre className="rule-preview mono grow" style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', userSelect: 'all' }}>{text}</pre>
+    <Btn small kind="ghost" icon title="Copier" onClick={() => { navigator.clipboard?.writeText(text); toast('Copié') }}><Copy size={14} /></Btn></div>
+}
+
 function NewKey({ nodes, onClose, onDone }) {
   const { toast } = useUi()
   const [name, setName] = useState(''); const [scope, setScope] = useState('read'); const [all, setAll] = useState(true); const [pick, setPick] = useState(() => new Set())
   const [days, setDays] = useState(90); const [code, setCode] = useState(''); const [made, setMade] = useState(null); const [copied, setCopied] = useState(false)
   const go = useMutation({ mutationFn: () => api.post('/keys', { name, scope, nodes: all ? null : [...pick], days, code: code.replace(/\s/g, '') }), onSuccess: (r) => { setMade(r); onDone() }, onError: (e) => toast(e.message, 'err') })
+  const url = `${window.location.origin}/api/mcp`
   const ok = name.trim() && code.replace(/\s/g, '').length >= 6 && (all || pick.size > 0)
   if (made) return (
     <Modal title="Votre clé est prête" onClose={onClose} footer={<Btn kind="primary" onClick={onClose}>J'ai copié ma clé</Btn>}>
@@ -48,7 +55,12 @@ function NewKey({ nodes, onClose, onDone }) {
         <div className="banner warn" style={{ margin: 0 }}>Copiez-la maintenant : elle ne sera <b>plus jamais affichée</b>. Perdue, il faudra en créer une autre.</div>
         <div className="rule-preview mono" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{made.key}</div>
         <div><Btn onClick={() => { navigator.clipboard?.writeText(made.key); setCopied(true) }}>{copied ? <><Check size={14} /> Copiée</> : <><Copy size={14} /> Copier la clé</>}</Btn></div>
-        <div className="muted small">Elle se présente dans l'en-tête <code>Authorization: Bearer …</code>. Traitez-la comme un mot de passe : quiconque la possède agit comme vous, dans les limites choisies.</div>
+        <div className="muted small">Traitez-la comme un mot de passe : quiconque la possède agit comme vous, dans les limites choisies.</div>
+        <div className="col"><b>La brancher à votre assistant</b><div className="muted small">Serveur MCP d'Armadok : <code>{url}</code>. Pour Claude Code, une commande à coller dans un terminal :</div>
+          <Snippet text={`claude mcp add --transport http armadok ${url} --header "Authorization: Bearer ${made.key}"`} />
+          <div className="muted small">Pour Claude Desktop, Cursor et les autres, dans leur fichier de configuration MCP :</div>
+          <Snippet text={JSON.stringify({ mcpServers: { armadok: { type: 'http', url, headers: { Authorization: `Bearer ${made.key}` } } } }, null, 2)} />
+        </div>
       </div>
     </Modal>)
   return (

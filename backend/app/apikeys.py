@@ -21,6 +21,7 @@ PREFIX = "ark_"
 MAX_KEYS = 10
 SCOPES = ("read", "full")
 READ_METHODS = ("GET", "HEAD", "OPTIONS")
+POST_OK = ("/api/mcp",)   # le serveur MCP reçoit des POST (JSON-RPC) même pour une clé en lecture seule : chaque appel qu'il rejoue repasse ici avec sa vraie méthode
 # Chemins fermés aux clés (préfixes) : tout ce qui touche au compte, aux clés elles-mêmes, aux comptes des autres, au terminal et à l'accès d'urgence.
 DENY = ("/api/auth", "/api/keys", "/api/users", "/api/docker/exec", "/api/guest")
 DENY_PARTS = ("/emergency",)
@@ -86,7 +87,7 @@ def authenticate(token: str, request: Request, load):
         raise HTTPException(401, "Clé d'accès invalide, expirée ou révoquée")
     if not allowed_path(request.url.path):
         raise HTTPException(403, "Une clé d'accès ne peut pas gérer le compte, les clés, le terminal ni les accès d'urgence")
-    if r["scope"] == "read" and request.method not in READ_METHODS:
+    if r["scope"] == "read" and request.method not in READ_METHODS and request.url.path not in POST_OK:
         raise HTTPException(403, "Cette clé est en lecture seule")
     p = load(r["user_id"])
     if not p.can_create_keys or not p.two_factor:   # le droit de créer des clés (et la 2FA qui l'a permis) conditionne leur usage
