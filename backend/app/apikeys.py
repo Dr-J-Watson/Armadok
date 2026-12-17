@@ -84,13 +84,19 @@ def revoke_all(uid: int) -> int:
 
 def authenticate(token: str, request: Request, load):
     """Le Principal de la clé (ou 401/403). `load(uid)` charge le compte (refuse un compte inconnu ou désactivé)."""
+    from . import auth
+    lock = f"key:{auth._client_ip(request)}"   # essais de clés au hasard : verrou par adresse, comme pour les mots de passe
+    auth._check_lock(lock)
     r = db.one("SELECT * FROM api_keys WHERE key_hash=? AND revoked_at IS NULL", (digest(token),))
     if not r or (r["expires_at"] and r["expires_at"] < time.time()):
+        auth._fail(lock)
+        auth._audit_failed(auth._client_ip(request), "clé d'accès")
         raise HTTPException(401, "Clé d'accès invalide, expirée ou révoquée")
     if not allowed_path(request.url.path):
         raise HTTPException(403, "Une clé d'accès ne peut pas gérer le compte, les clés, le terminal ni les accès d'urgence")
     if r["scope"] == "read" and request.method not in READ_METHODS and request.url.path not in POST_OK:
         raise HTTPException(403, "Cette clé est en lecture seule")
+    auth._ok(lock)
     p = load(r["user_id"])
     if not p.can_create_keys or not p.two_factor:   # le droit de créer des clés (et la 2FA qui l'a permis) conditionne leur usage
         raise HTTPException(403, "Le propriétaire de cette clé n'a plus le droit d'en utiliser")

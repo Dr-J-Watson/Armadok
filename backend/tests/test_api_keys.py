@@ -155,3 +155,16 @@ def test_custom_rights_are_an_intersection_with_the_person(world):
     assert client.put(f"/api/nodes/{w['a']}", headers=h, json={"name": "Alpha 3"}).status_code == 200
     assert client.get(f"/api/nodes/{w['a']}/members", headers=h).status_code == 403
     assert client.get("/api/rights/catalog", headers=w["kay"]).json()["readOnly"]
+
+
+def test_guessing_keys_locks_the_address(world):
+    from app import auth
+    w = world
+    try:
+        auth._attempts.clear()
+        for _ in range(4):
+            assert client.get("/api/nodes", headers={"Authorization": "Bearer ark_devine"}).status_code == 401
+        r = client.get("/api/nodes", headers={"Authorization": "Bearer ark_devine"})
+        assert r.status_code == 429 and "Retry-After" in r.headers                          # verrou : même une bonne clé attend
+    finally:
+        auth._attempts.clear()

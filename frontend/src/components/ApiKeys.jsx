@@ -92,8 +92,9 @@ function NewKey({ nodes, onClose, onDone }) {
         <div className="banner warn" style={{ margin: 0 }}>Copiez-la maintenant : elle ne sera <b>plus jamais affichée</b>. Perdue, il faudra en créer une autre.</div>
         <div className="rule-preview mono" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{made.key}</div>
         <div><Btn onClick={() => { navigator.clipboard?.writeText(made.key); setCopied(true) }}>{copied ? <><Check size={14} /> Copiée</> : <><Copy size={14} /> Copier la clé</>}</Btn></div>
+        {!window.location.protocol.startsWith('https') && !/^(localhost|127\.)/.test(window.location.hostname) && <div className="banner warn" style={{ margin: 0 }}>Vous êtes ici en HTTP : n'utilisez pas cette adresse hors de votre réseau, la clé y circulerait en clair. Passez par l'adresse HTTPS d'Armadok.</div>}
         <div className="muted small">Traitez-la comme un mot de passe : quiconque la possède agit comme vous, dans les limites choisies.</div>
-        <div className="col"><b>La brancher à votre assistant</b><div className="muted small">Serveur MCP d'Armadok : <code>{url}</code>. Pour Claude Code, une commande à coller dans un terminal :</div>
+        <div className="col"><b>La brancher à votre assistant</b><div className="muted small">Serveur MCP d'Armadok : <code>{url}</code>. Cette adresse doit être joignable, <b>en HTTPS</b> hors de votre machine, depuis l'ordinateur de l'assistant (voir l'Aide : « Brancher un assistant IA »). Pour Claude Code, une commande à coller dans un terminal :</div>
           <Snippet text={`claude mcp add --transport http armadok ${url} --header "Authorization: Bearer ${made.key}"`} />
           <div className="muted small">Pour Claude Desktop, Cursor et les autres, dans leur fichier de configuration MCP :</div>
           <Snippet text={JSON.stringify({ mcpServers: { armadok: { type: 'http', url, headers: { Authorization: `Bearer ${made.key}` } } } }, null, 2)} />

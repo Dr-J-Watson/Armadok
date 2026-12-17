@@ -637,6 +637,30 @@ Armadok parle **MCP** (le protocole des assistants IA) : un assistant comme Clau
 - Perdre le droit de créer des clés, être désactivé ou **retirer sa 2FA** coupe aussitôt toutes tes clés ; une clé se révoque d'un clic.
 - Seule l'**empreinte** de la clé est gardée ; aucun code de l'assistant ne s'exécute sur le serveur.
 
+**Rendre le serveur joignable par l'assistant**
+
+L'assistant doit pouvoir joindre `https://armadok.exemple.fr/api/mcp` depuis sa machine. Deux cas :
+- **Armadok est déjà publié par Traefik** (tu l'ouvres avec ton domaine) : rien à ajouter, `/api/mcp` est déjà servi par le même site. Utilise cette adresse dans la commande.
+- **Armadok n'est joignable que chez toi** (réseau local, VPN) : pour un assistant qui tourne sur ta machine, l'adresse locale suffit. Sinon, ajoute un routeur Traefik **réservé à `/api/mcp`**, pour ne pas exposer le reste de l'interface, avec une limite de débit, par exemple dans un fichier du dossier dynamique de Traefik :
+
+```yaml
+http:
+  routers:
+    armadok-mcp:
+      rule: "Host(`armadok.exemple.fr`) && Path(`/api/mcp`)"
+      entryPoints: [websecure]
+      tls: { certResolver: le }
+      middlewares: [armadok-mcp-limite]
+      service: armadok          # le service qui pointe vers Armadok (port 8000)
+  middlewares:
+    armadok-mcp-limite:
+      rateLimit: { average: 20, burst: 40 }
+```
+
+Ce qui protège cette adresse : **HTTPS obligatoire** (la clé voyage dans un en-tête : jamais en `http://` hors de ta machine), une clé de 256 bits impossible à deviner, un **verrou par adresse après quelques clés fausses** (les essais ratés sont notés dans le journal), et ensuite tous les garde-fous ci-dessus. Une clé volée reste utilisable jusqu'à sa révocation ou son expiration : préfère **lecture seule ou droits choisis, durée courte**, et révoque-la au moindre doute.
+
+> Les connecteurs de **claude.ai** (le site web) demandent une connexion OAuth, pas une clé dans un en-tête : ils ne sont pas encore pris en charge. **Claude Code**, Claude Desktop (via un pont MCP) et Cursor fonctionnent avec la clé.
+
 ---
 
 ## 🌍 Fournisseurs DNS
