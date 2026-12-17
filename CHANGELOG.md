@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.22.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.21.0...v1.22.0) (2026-12-17)
+
+
+### Nouveautés
+
+* **ia:** clés à droits personnalisés (cases à cocher par groupe, dépendances suivies, intersection avec les droits de la personne) ([9001597](https://github.com/Dr-J-Watson/Armadok/commit/90015975b7939923b4dcc267d9710cbb799da505))
+* **ia:** verrou après des clés fausses, et explications pour rendre le serveur MCP joignable (routeur réservé à /api/mcp, HTTPS, limite de débit) ([41aeb37](https://github.com/Dr-J-Watson/Armadok/commit/41aeb3715084c904a68e6d045839a22d9fca5699))
+
 ## [1.21.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.20.1...v1.21.0) (2026-12-17)
 
 
