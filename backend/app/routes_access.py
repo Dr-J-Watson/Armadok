@@ -25,7 +25,7 @@ def _user_out(r) -> dict:
         "SELECT n.id, n.name, m.role FROM node_members m JOIN nodes n ON n.id=m.node_id WHERE m.user_id=? ORDER BY n.name", (r["id"],))]
     return {"id": r["id"], "username": r["username"], "role": r["role"], "canAddDomains": bool(r["can_add_domains"]),
             "disabled": bool(r["disabled"]), "source": r["source"], "createdAt": r["created_at"],
-            "twoFactor": bool(r["totp_enabled"]), "nodes": nodes, "maxNodes": r["max_nodes"]}
+            "twoFactor": bool(r["totp_enabled"]), "nodes": nodes, "maxNodes": r["max_nodes"], "canCreateKeys": bool(r["can_create_keys"])}
 
 
 class UserIn(BaseModel):
@@ -33,6 +33,7 @@ class UserIn(BaseModel):
     password: str = Field(min_length=10, max_length=200)
     role: str = "user"
     canAddDomains: bool = False
+    canCreateKeys: bool = False
     maxNodes: int = Field(default=0, ge=-1, le=1000)
 
 
@@ -41,6 +42,7 @@ class UserPatch(BaseModel):
     canAddDomains: bool | None = None
     maxNodes: int | None = Field(default=None, ge=-1, le=1000)
     disabled: bool | None = None
+    canCreateKeys: bool | None = None
 
 
 class PwBody(BaseModel):
@@ -71,8 +73,8 @@ def create_user(body: UserIn, p: Principal = Depends(admin_only)):
     _check_user_fields(body.role)
     if db.one("SELECT 1 FROM users WHERE username=?", (body.username,)):
         raise HTTPException(409, "Ce nom d'utilisateur existe déjà")
-    uid = db.run("INSERT INTO users(username,password_hash,role,can_add_domains,max_nodes,created_at) VALUES(?,?,?,?,?,?)",
-                 (body.username, hash_pw(body.password), body.role, int(body.canAddDomains), body.maxNodes, db.now()))
+    uid = db.run("INSERT INTO users(username,password_hash,role,can_add_domains,can_create_keys,max_nodes,created_at) VALUES(?,?,?,?,?,?,?)",
+                 (body.username, hash_pw(body.password), body.role, int(body.canAddDomains), int(body.canCreateKeys), body.maxNodes, db.now()))
     audit(p.username, "user.create", f"{body.username} ({body.role})")
     return _user_out(db.one("SELECT * FROM users WHERE id=?", (uid,)))
 
@@ -88,7 +90,8 @@ def update_user(uid: int, body: UserPatch, p: Principal = Depends(admin_only)):
     if uid == p.id and body.disabled:
         raise HTTPException(400, "Vous ne pouvez pas vous désactiver")
     fields = {"role": body.role, "can_add_domains": None if body.canAddDomains is None else int(body.canAddDomains),
-              "max_nodes": body.maxNodes, "disabled": None if body.disabled is None else int(body.disabled)}
+              "max_nodes": body.maxNodes, "disabled": None if body.disabled is None else int(body.disabled),
+              "can_create_keys": None if body.canCreateKeys is None else int(body.canCreateKeys)}
     sets = {k: v for k, v in fields.items() if v is not None}
     if sets:
         db.run(f"UPDATE users SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), uid))
@@ -120,6 +123,8 @@ def reset_2fa(uid: int, p: Principal = Depends(admin_only)):
     if not r:
         raise HTTPException(404, "Utilisateur introuvable")
     db.run("UPDATE users SET totp_enabled=0, totp_secret=NULL, totp_last_step=0, recovery_codes='' WHERE id=?", (uid,))
+    from . import apikeys
+    apikeys.revoke_all(uid)
     bump_sessions(uid)
     audit(p.username, "user.2fa.reset", r["username"])
     _session_changed(uid)

@@ -1,0 +1,69 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, Copy, Eye, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { api } from '../api.js'
+import { Badge, Btn, Field, Info, Modal, useUi } from './ui.jsx'
+import { ago } from '../lib/features.js'
+import { fmtDate } from '../lib/util.js'
+
+const Seg2 = ({ value, onChange, options }) => <div className="seg">{options.map(([v, l]) => <button type="button" key={v} className={value === v ? 'active' : ''} onClick={() => onChange(v)}>{l}</button>)}</div>
+const DAYS = [[30, '30 jours'], [90, '90 jours'], [365, '1 an'], [null, 'Sans expiration']]
+
+// Mon compte → Clés d'accès IA : des jetons personnels pour brancher Armadok à un assistant. Une clé n'a jamais plus de droits que la personne.
+export default function ApiKeys({ user }) {
+  const { toast, confirm } = useUi(); const qc = useQueryClient(); const [add, setAdd] = useState(false)
+  const q = useQuery({ queryKey: ['api-keys'], queryFn: () => api.get('/keys'), retry: false })
+  const del = useMutation({ mutationFn: (id) => api.del(`/keys/${id}`), onSuccess: () => { qc.invalidateQueries({ queryKey: ['api-keys'] }); toast('Clé révoquée : elle ne marche plus') }, onError: (e) => toast(e.message, 'err') })
+  const d = q.data
+  if (!d || (!d.canCreate && d.keys.length === 0)) return null
+  const names = Object.fromEntries(d.nodes.map((n) => [n.id, n.name]))
+  const revoke = async (k) => { if (await confirm({ title: `Révoquer « ${k.name} » ?`, message: 'Tout assistant qui l\'utilise perdra aussitôt l\'accès. Cette action est définitive.', confirmLabel: 'Révoquer', danger: true })) del.mutate(k.id) }
+  return (
+    <div className="col">
+      <div className="row"><h3 className="grow"><KeyRound size={16} style={{ verticalAlign: -2 }} /> Clés d'accès IA <Info>{'Une clé permet à un assistant (Claude Code, Claude Desktop…) d\'utiliser Armadok À VOTRE PLACE, jamais avec plus de droits que vous.\nElle n\'agit que sur les nœuds où vous avez le droit « Accès par l\'IA » et que vous cochez à la création. Elle ne peut jamais toucher à votre compte, aux clés, au terminal ni aux accès d\'urgence.\nLa créer demande la double authentification ; la retirer révoque toutes vos clés.'}</Info></h3>
+        {d.canCreate && <Btn small kind="primary" disabled={d.keys.length >= d.max} onClick={() => setAdd(true)}><Plus size={14} /> Nouvelle clé</Btn>}</div>
+      {d.canCreate && !d.twoFactor && <div className="banner warn" style={{ margin: 0 }}><ShieldCheck size={16} /> Activez d'abord la double authentification (ci-dessus) : elle est exigée pour créer une clé.</div>}
+      {d.canCreate && d.twoFactor && d.nodes.length === 0 && <div className="muted small">Vous n'avez le droit « Accès par l'IA » sur aucun nœud : demandez-le à son propriétaire (Droits → membre).</div>}
+      {d.keys.length === 0 ? <div className="muted small">Aucune clé pour l'instant.</div> : (
+        <div className="col" style={{ gap: 6 }}>{d.keys.map((k) => (
+          <div key={k.id} className="row wrap" style={{ gap: 8, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 8, opacity: k.expired ? 0.55 : 1 }}>
+            <div className="grow"><b>{k.name}</b> <span className="mono muted small">{k.prefix}…</span>
+              <div className="muted small">{k.nodes ? k.nodes.map((id) => names[id] || 'nœud retiré').join(', ') : 'Tous mes nœuds avec accès IA'} · {k.expired ? <span style={{ color: 'var(--err)' }}>expirée</span> : k.expiresAt ? `expire le ${fmtDate(k.expiresAt * 1000)}` : 'sans expiration'} · {k.lastUsed ? `utilisée ${ago(k.lastUsed)}` : 'jamais utilisée'}</div></div>
+            <Badge kind={k.scope === 'read' ? 'info' : 'warn'}>{k.scope === 'read' ? <><Eye size={11} /> lecture seule</> : <><Pencil size={11} /> mêmes droits que moi</>}</Badge>
+            <Btn small kind="ghost" icon title="Révoquer" onClick={() => revoke(k)}><Trash2 size={14} /></Btn>
+          </div>))}</div>)}
+      {add && <NewKey nodes={d.nodes} onClose={() => setAdd(false)} onDone={() => qc.invalidateQueries({ queryKey: ['api-keys'] })} />}
+    </div>)
+}
+
+function NewKey({ nodes, onClose, onDone }) {
+  const { toast } = useUi()
+  const [name, setName] = useState(''); const [scope, setScope] = useState('read'); const [all, setAll] = useState(true); const [pick, setPick] = useState(() => new Set())
+  const [days, setDays] = useState(90); const [code, setCode] = useState(''); const [made, setMade] = useState(null); const [copied, setCopied] = useState(false)
+  const go = useMutation({ mutationFn: () => api.post('/keys', { name, scope, nodes: all ? null : [...pick], days, code: code.replace(/\s/g, '') }), onSuccess: (r) => { setMade(r); onDone() }, onError: (e) => toast(e.message, 'err') })
+  const ok = name.trim() && code.replace(/\s/g, '').length >= 6 && (all || pick.size > 0)
+  if (made) return (
+    <Modal title="Votre clé est prête" onClose={onClose} footer={<Btn kind="primary" onClick={onClose}>J'ai copié ma clé</Btn>}>
+      <div className="col gap-lg">
+        <div className="banner warn" style={{ margin: 0 }}>Copiez-la maintenant : elle ne sera <b>plus jamais affichée</b>. Perdue, il faudra en créer une autre.</div>
+        <div className="rule-preview mono" style={{ wordBreak: 'break-all', userSelect: 'all' }}>{made.key}</div>
+        <div><Btn onClick={() => { navigator.clipboard?.writeText(made.key); setCopied(true) }}>{copied ? <><Check size={14} /> Copiée</> : <><Copy size={14} /> Copier la clé</>}</Btn></div>
+        <div className="muted small">Elle se présente dans l'en-tête <code>Authorization: Bearer …</code>. Traitez-la comme un mot de passe : quiconque la possède agit comme vous, dans les limites choisies.</div>
+      </div>
+    </Modal>)
+  return (
+    <Modal title="Nouvelle clé d'accès IA" onClose={onClose} footer={<><Btn onClick={onClose}>Annuler</Btn><Btn kind="primary" busy={go.isPending} disabled={!ok} onClick={() => go.mutate()}>Créer la clé</Btn></>}>
+      <div className="col gap-lg">
+        <Field label="Nom" help="Pour la reconnaître : « Claude Code, portable », « Cursor »…"><input className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Mon assistant" autoFocus /></Field>
+        <div className="col"><b>Ce qu'elle peut faire</b>
+          <Seg2 value={scope} onChange={setScope} options={[['read', 'Lecture seule (conseillé)'], ['full', 'Mêmes droits que moi']]} />
+          <div className="muted small">{scope === 'read' ? 'Elle peut tout consulter (sites, projets, surveillance…) mais ne modifie rien.' : 'Elle peut aussi agir : créer, modifier, supprimer, bannir… tout ce que vous pouvez faire sur les nœuds choisis. Un assistant peut se tromper : choisissez-la en connaissance de cause.'}</div></div>
+        <div className="col"><b>Sur quels nœuds</b>
+          <label className="row" style={{ gap: 6 }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Tous mes nœuds où j'ai le droit « Accès par l'IA »</label>
+          {!all && nodes.map((n) => <label key={n.id} className="row" style={{ gap: 6, marginLeft: 22 }}><input type="checkbox" checked={pick.has(n.id)} onChange={(e) => setPick((o) => { const s = new Set(o); if (e.target.checked) s.add(n.id); else s.delete(n.id); return s })} /> {n.name}</label>)}</div>
+        <div className="col"><b>Durée de validité</b><Seg2 value={days} onChange={setDays} options={DAYS} />
+          {days === null && <div className="muted small" style={{ color: 'var(--err)' }}>Sans expiration, une clé perdue reste dangereuse jusqu'à sa révocation.</div>}</div>
+        <Field label="Code de double authentification" help="Le code à 6 chiffres de votre application, ou un code de secours."><input className="input mono" style={{ letterSpacing: 3, textAlign: 'center', maxWidth: 160 }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="000000" inputMode="numeric" autoComplete="one-time-code" /></Field>
+      </div>
+    </Modal>)
+}

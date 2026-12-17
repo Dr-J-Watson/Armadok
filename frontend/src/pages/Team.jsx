@@ -5,7 +5,7 @@ import { api } from '../api.js'
 import { Badge, Btn, Field, Info, Loading, Modal, Switch, useUi } from '../components/ui.jsx'
 import { fmtDate } from '../lib/util.js'
 
-const empty = { username: '', password: '', role: 'user', canAddDomains: false, maxNodes: 0 }
+const empty = { username: '', password: '', role: 'user', canAddDomains: false, canCreateKeys: false, maxNodes: 0 }
 const QUOTAS = [[0, 'Aucun'], [1, '1'], [2, '2'], [3, '3'], [5, '5'], [10, '10'], [-1, 'Illimité']]
 
 export default function Team() {
@@ -50,7 +50,7 @@ function UserModal({ user, onClose, onSaved }) {
   const [f, setF] = useState({ ...user }); const set = (k, v) => setF({ ...f, [k]: v })
   const isAdmin = f.role === 'admin'; const locked = user.source === 'env'
   const save = useMutation({
-    mutationFn: () => isNew ? api.post('/users', f) : api.put(`/users/${user.id}`, { role: f.role, canAddDomains: f.canAddDomains, maxNodes: f.maxNodes, disabled: f.disabled }),
+    mutationFn: () => isNew ? api.post('/users', f) : api.put(`/users/${user.id}`, { role: f.role, canAddDomains: f.canAddDomains, canCreateKeys: f.canCreateKeys, maxNodes: f.maxNodes, disabled: f.disabled }),
     onSuccess: () => { toast(isNew ? 'Utilisateur créé' : 'Modifications enregistrées'); onSaved(); onClose() }, onError: (e) => toast(e.message, 'err'),
   })
   return (
@@ -61,6 +61,7 @@ function UserModal({ user, onClose, onSaved }) {
         <Field label="Rôle" tip="Administrateur : gère les comptes et voit tous les nœuds. Utilisateur : n'accède qu'à ce qu'on lui partage ou à ses propres nœuds."><div className="row wrap">{[['user', 'Utilisateur'], ['admin', 'Administrateur']].map(([v, l]) => <Btn key={v} kind={f.role === v ? 'primary' : ''} disabled={locked} onClick={() => set('role', v)}>{l}</Btn>)}</div></Field>
         {!isAdmin && <>
           <Field label="Peut ajouter ses propres comptes / domaines DNS" tip="Droit global : ajouter des comptes (OVH, DuckDNS) et des domaines, sur n'importe quel nœud où il est membre. Sans lui, un propriétaire ou administrateur de nœud peut quand même en ajouter pour SON nœud."><div className="row"><Switch value={f.canAddDomains} onChange={(v) => set('canAddDomains', v)} /><span className="muted small">Il choisira lui-même qui accède à ses domaines.</span></div></Field>
+          <Field label="Peut créer des clés d'accès IA" tip="Une clé permet à un assistant (Claude Code…) d'agir à sa place, jamais avec plus de droits que lui. Elle exige sa double authentification, et ne marche que sur les nœuds où il a le droit « Accès par l'IA » (donné par le propriétaire du nœud). Les administrateurs de la plateforme peuvent toujours en créer."><div className="row"><Switch value={!!f.canCreateKeys} onChange={(v) => set('canCreateKeys', v)} /><span className="muted small">Désactivé par défaut.</span></div></Field>
           <Field label="Nœuds qu'il peut créer" help="Un nœud est un Traefik sur une autre machine. Il en devient propriétaire et gère lui-même ses membres."><div className="row wrap">{(QUOTAS.some(([v]) => v === f.maxNodes) ? QUOTAS : [...QUOTAS, [f.maxNodes, String(f.maxNodes)]]).map(([v, l]) => <Btn key={v} kind={f.maxNodes === v ? 'primary' : ''} onClick={() => set('maxNodes', v)}>{l}</Btn>)}</div></Field>
           <div className="muted small">Son accès à Traefik sur un nœud existant se règle <b>par nœud</b> : ajoutez-le comme membre dans « Ce nœud → Membres ».</div>
         </>}

@@ -113,12 +113,16 @@ _group("projects", "Projets Compose", [
     ("projects.delete", "Supprimer un projet et ses fichiers", "Efface le dossier du projet sur le disque : irréversible.", ("projects.deploy", "projects.files")),
 ])
 
+_group("ai", "Accès par l'IA", [
+    ("ai.access", "Laisser une clé d'accès IA agir sur ce nœud", "Une clé créée par un membre (Mon compte → Clés d'accès) ne peut utiliser ce nœud que si le membre a ce droit. La clé n'a jamais plus de droits que lui. Jamais donné par défaut, sauf au propriétaire.", ()),
+])
+
 GROUPS = [(gid, label, [c[0] for c in caps]) for gid, label, caps in _G]
 CATALOG: dict[str, dict] = {c[0]: {"label": c[1], "hint": c[2], "requires": list(c[3]), "group": gid}
                             for gid, _l, caps in _G for c in caps}
 ALL = frozenset(CATALOG)
 OWNER_ONLY = frozenset({"node.transfer", "node.delete"})   # jamais délégués
-NOT_BY_DEFAULT = frozenset({"docker.exec", "projects.delete", "node.restore"})   # pas même pour un administrateur : seul le propriétaire les a d'office, un autre doit se les voir accorder
+NOT_BY_DEFAULT = frozenset({"docker.exec", "projects.delete", "node.restore", "ai.access"})   # pas même pour un administrateur : seul le propriétaire les a d'office, un autre doit se les voir accorder
 
 # Un invité d'un hub lié n'a JAMAIS ces droits, quoi qu'on lui attribue : tout ce qui touche à la propriété du nœud, à ses membres, à sa connexion, à ses secrets,
 # à ses sauvegardes et à l'exécution de commandes reste réservé aux comptes de CE hub. (Zéro confiance : l'autre hub n'est pas là pour répondre de ce qui se passe ici.)

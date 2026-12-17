@@ -144,7 +144,11 @@ def current_user(request: Request):
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer "):
         raise HTTPException(401, "Authentification requise")
-    return _load(int(_decode(header[7:], "access")["sub"]))
+    token = header[7:]
+    from . import apikeys
+    if apikeys.looks_like_key(token):   # clé d'accès IA : un Principal plus restreint que la personne
+        return apikeys.authenticate(token, request, _load)
+    return _load(int(_decode(token, "access")["sub"]))
 
 
 def _set_refresh(response: Response, token: str) -> None:
@@ -325,6 +329,8 @@ def disable_2fa(body: Disable, request: Request, response: Response, p=Depends(c
         raise HTTPException(403, "Code incorrect")
     _ok(key, p.username)
     db.run("UPDATE users SET totp_enabled=0, totp_secret=NULL, totp_last_step=0, recovery_codes='' WHERE id=?", (p.id,))
+    from . import apikeys
+    apikeys.revoke_all(p.id)
     bump_sessions(p.id)   # les autres appareils ouverts sont déconnectés ; celui-ci reçoit une session neuve
     audit(p.username, "2fa.disable")
     return _session(_load(p.id), response)

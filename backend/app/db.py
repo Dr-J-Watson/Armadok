@@ -287,6 +287,10 @@ CREATE TABLE IF NOT EXISTS automod_log (
 );
 CREATE INDEX IF NOT EXISTS automod_log_at ON automod_log(node_id, at);
 CREATE INDEX IF NOT EXISTS automod_log_check ON automod_log(node_id, rule_id, ip, action, at);
+CREATE TABLE IF NOT EXISTS api_keys (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE, scope TEXT NOT NULL DEFAULT 'read', nodes TEXT, expires_at REAL, created_at REAL NOT NULL, last_used REAL, revoked_at REAL
+);
 CREATE TABLE IF NOT EXISTS revoked_tokens (
   jti TEXT PRIMARY KEY, exp REAL NOT NULL
 );
@@ -314,7 +318,7 @@ def conn() -> sqlite3.Connection:
 
 
 MIGRATIONS = {
-    "users": [("totp_secret", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+    "users": [("can_create_keys", "INTEGER NOT NULL DEFAULT 0"), ("totp_secret", "TEXT"), ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
               ("totp_last_step", "INTEGER NOT NULL DEFAULT 0"), ("recovery_codes", "TEXT NOT NULL DEFAULT ''"),
               ("max_nodes", "INTEGER NOT NULL DEFAULT 0"),
               ("token_version", "INTEGER NOT NULL DEFAULT 0"),

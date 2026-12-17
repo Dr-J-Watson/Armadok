@@ -28,11 +28,20 @@ class Principal:
     emergency: int | None = None  # identifiant de la session d'accès d'urgence en cours sur ce nœud
     caps: frozenset = frozenset()  # droits fins effectifs sur ce nœud (voir caps.py)
     scope_routers: frozenset | None = None  # vue filtrée d'un Traefik partagé : seuls ces routeurs (et ce qu'ils utilisent) sont montrés (nœud sans Traefik qui publie par celui-ci)
+    can_keys: bool = False  # peut créer des clés d'accès IA (droit du compte ; les administrateurs l'ont toujours)
+    key_id: int | None = None  # renseigné quand la requête vient d'une clé d'accès IA (et non d'une session)
+    key_name: str = ""
+    key_scope: str = ""  # read | full
+    key_nodes: frozenset | None = None  # nœuds permis à la clé (None : tous ceux où la personne a le droit « Accès par l'IA »)
     mfa_blocked: frozenset = frozenset()  # droits retirés sur ce nœud parce qu'il exige la double authentification et que la personne ne l'a pas activée
 
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+
+    @property
+    def can_create_keys(self) -> bool:
+        return self.source != "guest" and (self.is_admin or self.can_keys)
 
     @property
     def can_add(self) -> bool:
@@ -54,13 +63,13 @@ class Principal:
 
     def public(self) -> dict:
         return {"id": self.id, "username": self.username, "role": self.role, "canAddDomains": self.can_add,
-                "source": self.source, "twoFactor": self.two_factor, "maxNodes": -1 if self.is_admin else self.max_nodes}
+                "source": self.source, "twoFactor": self.two_factor, "canCreateKeys": self.can_create_keys, "maxNodes": -1 if self.is_admin else self.max_nodes}
 
 
 def principal_from_row(r) -> Principal:
     return Principal(r["id"], r["username"], r["role"], bool(r["can_add_domains"]), r["traefik_access"],
                      [h.strip() for h in (r["target_hosts"] or "").split(",") if h.strip()], r["source"],
-                     bool(r["totp_enabled"]), max_nodes=r["max_nodes"])
+                     bool(r["totp_enabled"]), max_nodes=r["max_nodes"], can_keys=bool(r["can_create_keys"]))
 
 
 def domain_level(p: Principal, d) -> str | None:

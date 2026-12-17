@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import ApiKeys from './components/ApiKeys.jsx'
 import { NavLink, Route, Routes, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { fmtDate } from './lib/util.js'
@@ -109,6 +110,7 @@ function ProfileModal({ user, onClose }) {
     <Modal title={`Mon compte · ${user.username}`} onClose={onClose}>
       <div className="col gap-lg">
         <div className="col"><div className="row"><h3>Double authentification</h3><Info>{'En plus du mot de passe, un code à 6 chiffres généré par une application (Google Authenticator, Authy, Aegis…). Facultative, mais conseillée : sans elle, un mot de passe volé suffit.\nVous recevez aussi des codes de secours à garder en lieu sûr.'}</Info></div><TwoFactor user={user} /></div>
+        <ApiKeys user={user} />
         <NoticeHistory />
         <div className="col"><h3>Mot de passe</h3>
           {user.source === 'env' ? <div className="muted">Le mot de passe du compte propriétaire se change dans le fichier <code>.env</code> (ADMIN_PASSWORD_HASH).</div> : (<>
