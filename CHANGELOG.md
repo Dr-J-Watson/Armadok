@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.21.0](https://github.com/Dr-J-Watson/Armadok/compare/v1.20.1...v1.21.0) (2026-12-17)
+
+
+### Nouveautés
+
+* **ia:** clés d'accès personnelles (double authentification à la création, droit sur le compte et droit « Accès par l'IA » par nœud, lecture seule ou complète, nœuds choisis, révocation) ([41aeece](https://github.com/Dr-J-Watson/Armadok/commit/41aeece4aba20609596c549f6d65b2dfe916e021))
+* **ia:** serveur MCP intégré (search, call, batch) couvrant toute l'API avec la clé de la personne, commandes de branchement à la création d'une clé ([d5546ef](https://github.com/Dr-J-Watson/Armadok/commit/d5546efbfdbb37b39f578d5c78ee9dcccc53d3b9))
+
+
+### Documentation
+
+* **aide:** brancher un assistant IA (clé personnelle, droits, utilisateur dédié) et automod à jour (passe de 15 s, 50 adresses réglables) ([25b2833](https://github.com/Dr-J-Watson/Armadok/commit/25b283358625124ce137baa983b99306cd67ae0b))
+
 ## [1.20.1](https://github.com/Dr-J-Watson/Armadok/compare/v1.20.0...v1.20.1) (2026-12-01)
 
 
